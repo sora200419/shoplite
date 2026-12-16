@@ -15,6 +15,9 @@ services:
       DB_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
       DB_USERNAME: ${MYSQL_USER:?set MYSQL_USER in .env}
       DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      # Sanctum gives a session cookie (and checks CSRF) only for requests whose Origin or
+      # Referer is the SPA. Keep in step with the frontend port and backend/phpunit.xml.
+      SANCTUM_STATEFUL_DOMAINS: localhost:${SPA_PORT:-5173}
     volumes:
       - ./backend:/var/www/html
     depends_on:

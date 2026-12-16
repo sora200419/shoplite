@@ -25,6 +25,8 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Frontend checks: `docker compose run --rm --no-deps frontend npm run check:lint` (also `type-check`, `test`, `build`)
 - Migrate: `docker compose exec app php artisan migrate`
 - Seed: `docker compose exec app php artisan db:seed`
+- Make an admin (the only way; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
+- Auth smoke test on the running, migrated stack (CSRF 419, full flow, 429 on Redis, 10 registrations of one email sent at once): `scripts/smoke-auth.sh` (`API_BASE=http://localhost:PORT` for another port)
 - Replay CI locally: `scripts/ci-replay.sh 1000:1000` and `scripts/ci-replay.sh 1001:1001` (the GitHub runner's ids, read from the first CI run's `id` output). It runs the CI steps on a clean copy of `git ls-files -co --exclude-standard`, since empty folders and ignored files do not exist in a clone. Run it from a script file, never piped into `bash -s`: `docker compose run` reads stdin and swallows the rest of the script.
 
 ## Environments
@@ -33,11 +35,12 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 | URL | API http://localhost:8080, SPA http://localhost:5173 | none | none |
 | Secrets from | `.env` and `backend/.env` (ignored) | — | — |
 
-- CI: `.github/workflows/ci.yml` builds and runs the same Docker Compose services (backend: pint, phpstan, pest on MySQL + Redis, nginx `/up` smoke check; frontend: check:lint, type-check, test, build). Runtime versions are pinned exactly in `docker-compose.yml` and `docker/php/Dockerfile`: PHP 8.4.28, phpredis 6.3.0, Composer 2.11.3, extension installer 2.13.4, Node 24.24.0, MySQL 8.4.13, Redis 7.4.12, Nginx 1.28.3, SeaweedFS 4.57, Mailpit 1.27.11. Not pinned: Debian `git`/`unzip` (used only by Composer to download packages). CI prints the versions it ran with; compare them with local after Dockerfile changes.
+- CI: `.github/workflows/ci.yml` builds and runs the same Docker Compose services (backend: pint, phpstan, pest on MySQL + Redis, nginx `/up` smoke check, migrate + `scripts/smoke-auth.sh`; frontend: check:lint, type-check, test, build). Runtime versions are pinned exactly in `docker-compose.yml` and `docker/php/Dockerfile`: PHP 8.4.28, phpredis 6.3.0, Composer 2.11.3, extension installer 2.13.4, Node 24.24.0, MySQL 8.4.13, Redis 7.4.12, Nginx 1.28.3, SeaweedFS 4.57, Mailpit 1.27.11. Not pinned: Debian `git`/`unzip` (used only by Composer to download packages). CI prints the versions it ran with; compare them with local after Dockerfile changes.
 - CI runs as uid 1001 (GitHub runner), local as 1000: replay with both uids (see "Replay CI locally") after changing Docker or CI files.
 
 ## Conventions
-- API errors: `{ "error": { "code": "SNAKE_CASE", "message": "..." } }`; codes will be listed in `backend/app/Support/ErrorCode.php` (created in M1 with the first error code).
+- API errors: `{ "error": { "code": "SNAKE_CASE", "message": "...", "fields"?: { "field": ["..."] } } }`, rendered for every exception under `/api` (any letter case) by `backend/app/Support/ApiError.php`; every code is listed in `backend/app/Support/ErrorCode.php` and mirrored in `frontend/src/types/api.ts`.
+- Auth: Sanctum SPA cookie sessions; the SPA calls the API only through `frontend/src/api/http.ts` (CSRF cookie, timeout, error parsing). Admin routes use `can:admin`.
 - Validation: Laravel Form Requests on the server; the frontend shows the server's field errors.
 - Money: integer minor units (cents) in `*_cents` columns, never float.
 - Test data and test accounts live in the seeders; never paste passwords in chat.
@@ -64,3 +67,7 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - **[2026-12-14] Searches skip secrets files**: When searching this repo with grep, rg or find → exclude `.env*` in the command itself (`--exclude='.env*'`); never search first and filter the printed output. (F-001)
 - **[2026-12-14] Test env overrides set $_SERVER too**: When `backend/phpunit.xml` overrides a setting (DB, Redis, cache) → add both `<env force="true">` and `<server force="true">`, because Laravel's env() reads `$_SERVER` first, and keep `HealthTest` asserting the effective values. (F-003)
 - **[2026-12-14] MySQL init scripts work sourced or executed**: When editing `docker/mysql/init/*.sh` → keep all work inside a `( … )` subshell and prove it on a fresh volume at mode 644 and 755, plus one broken-SQL run that must exit non-zero. (F-004)
+- **[2026-12-16] Guard checks remove every layer**: When a guard check removes a protection and its test stays green → find every layer that gives the same protection (grep `vendor/` for the framework's own call, e.g. `SessionGuard::updateSession`) and remove them together, restoring each from a backup. (F-007)
+- **[2026-12-16] Count curl codes one per line**: When a script saves `curl -w '%{http_code}'` output for counting → write it with `echo "$code" >file`, and run the script against the real stack before its result goes into docs. (F-008)
+- **[2026-12-16] Reset guards between auth requests in one test**: When a Pest test sends a request after login or logout that must see the new auth state → call `$this->app['auth']->forgetGuards()` first, because the `sanctum` guard keeps the user from an earlier request. (F-009)
+- **[2026-12-16] Error flags from a one-shot load must clear**: When a store keeps an error from a one-time load (e.g. `loadError` from `/api/user`) → clear it on every later success that proves recovery, retry the load while it is set, and test "fails, then succeeds". (F-010)

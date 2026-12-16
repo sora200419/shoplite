@@ -53,6 +53,8 @@ step phpstan docker compose run --rm --no-deps -T app vendor/bin/phpstan analyse
 step test docker compose run --rm -T app php artisan test
 step nginx-up docker compose up -d nginx
 step smoke curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors --max-time 10 -o /dev/null -w "GET /up on :${api_port} -> %{http_code}\n" "http://localhost:${api_port}/up"
+step migrate docker compose exec -T app php artisan migrate --force --no-interaction
+step smoke-auth env API_BASE="http://localhost:${api_port}" scripts/smoke-auth.sh
 
 # --- frontend job
 step frontend docker compose run --rm --no-deps -T frontend sh -c '
