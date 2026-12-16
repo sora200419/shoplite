@@ -47,16 +47,35 @@ return [
             'report' => false,
         ],
 
+        // Product images on SeaweedFS (S3 API). The app talks to it inside the Compose network;
+        // `url` is where browsers read the (anonymously readable) bucket.
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
             'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
+            'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
             'bucket' => env('AWS_BUCKET'),
-            'url' => env('AWS_URL'),
+            'url' => rtrim((string) env('S3_PUBLIC_URL'), '/').'/'.env('AWS_BUCKET'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
+            // Every call has a deadline and a small number of retries (docs/SECURITY.md).
+            'http' => ['connect_timeout' => 2, 'timeout' => 5],
+            'retries' => 2,
+            'throw' => true,
+            'report' => false,
+        ],
+
+        // Same bucket and key, addressed the way the browser reaches it. Used only to sign upload
+        // forms (no network call): the signature covers the host, so it must be the browser's.
+        's3_public' => [
+            'driver' => 's3',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
+            'bucket' => env('AWS_BUCKET'),
+            'endpoint' => env('S3_PUBLIC_URL'),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => true,
             'report' => false,
         ],
 

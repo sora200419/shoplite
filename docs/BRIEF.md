@@ -23,7 +23,7 @@ None (no hard deadline).
 - [ ] Re-sending an order with the same `Idempotency-Key` returns the same order.
 - [ ] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome.
 - [ ] Login and order endpoints are rate limited.
-- [ ] Image upload goes browser → S3 storage (SeaweedFS) via a presigned URL, not through PHP.
+- [ ] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
 - [ ] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
 - [ ] README shows architecture, screenshots and how to run it.
 

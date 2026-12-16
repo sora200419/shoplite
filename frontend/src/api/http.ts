@@ -1,7 +1,16 @@
-import type { ApiErrorBody, ClientErrorCode, FieldErrors, ServerErrorCode } from '@/types/api'
+import type {
+  ApiErrorBody,
+  ClientErrorCode,
+  FieldErrors,
+  ServerErrorCode,
+  UploadForm,
+} from '@/types/api'
 
 /** Every request gives up after this long. */
 export const REQUEST_TIMEOUT_MS = 10_000
+
+/** A direct image upload to storage (at most 2 MB) gives up after this long. */
+export const UPLOAD_TIMEOUT_MS = 60_000
 
 /** Laravel puts the CSRF token in this cookie; it is sent back in the X-XSRF-TOKEN header. */
 const XSRF_COOKIE = 'XSRF-TOKEN'
@@ -21,7 +30,7 @@ export class ApiError extends Error {
   }
 }
 
-type Method = 'GET' | 'POST'
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 function readCookie(name: string): string | null {
   const prefix = `${name}=`
@@ -50,7 +59,11 @@ async function send(method: Method, path: string, body?: unknown): Promise<Respo
     if ((err as { name?: unknown } | null)?.name === 'TimeoutError') {
       throw new ApiError(0, 'TIMEOUT', 'The server took too long to answer. Try again.')
     }
-    throw new ApiError(0, 'NETWORK_ERROR', 'Could not reach the server. Check your connection and try again.')
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Could not reach the server. Check your connection and try again.',
+    )
   }
 }
 
@@ -73,7 +86,13 @@ async function toApiError(res: Response): Promise<ApiError> {
   // An error page that is not JSON (e.g. a proxy's 502 page) has no envelope: fall back below.
   const body: unknown = await res.json().catch(() => null)
   if (isApiErrorBody(body)) {
-    return new ApiError(res.status, body.error.code, body.error.message, body.error.fields ?? {}, retryAfter)
+    return new ApiError(
+      res.status,
+      body.error.code,
+      body.error.message,
+      body.error.fields ?? {},
+      retryAfter,
+    )
   }
   const code = res.status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR'
   return new ApiError(res.status, code, `The server answered HTTP ${res.status}.`, {}, retryAfter)
@@ -106,6 +125,58 @@ export async function request<T>(method: Method, path: string, body?: unknown): 
   try {
     return (await res.json()) as T
   } catch {
-    throw new ApiError(res.status, 'BAD_RESPONSE', 'The server sent an answer the app could not read.')
+    throw new ApiError(
+      res.status,
+      'BAD_RESPONSE',
+      'The server sent an answer the app could not read.',
+    )
   }
+}
+
+/** S3 error codes a direct upload can get, in words the user can act on. */
+const STORAGE_ERRORS: Record<string, string> = {
+  EntityTooLarge: 'The image is larger than 2 MB. Choose a smaller one.',
+  AccessDenied:
+    'Storage refused the upload (the upload form may have expired). Choose the image again.',
+}
+
+/**
+ * Uploads a file straight to S3 storage with a signed form from POST /api/admin/uploads. Storage
+ * is another origin: no cookies and no CSRF token go there, only the signed form fields.
+ * Throws ApiError (UPLOAD_FAILED, TIMEOUT or NETWORK_ERROR) on failure.
+ */
+export async function uploadToStorage(form: UploadForm, file: File): Promise<void> {
+  const body = new FormData()
+  for (const [name, value] of Object.entries(form.fields)) body.append(name, value)
+  // S3 ignores every form field after the file, so it must come last.
+  body.append('file', file)
+
+  let res: Response
+  try {
+    res = await fetch(form.url, {
+      method: 'POST',
+      body,
+      credentials: 'omit',
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    })
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name === 'TimeoutError') {
+      throw new ApiError(0, 'TIMEOUT', 'The upload took too long. Try again.')
+    }
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Could not reach image storage. Check your connection and try again.',
+    )
+  }
+  if (res.ok) return
+
+  const text = await res.text().catch(() => '')
+  const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1] ?? ''
+  throw new ApiError(
+    res.status,
+    'UPLOAD_FAILED',
+    STORAGE_ERRORS[code] ??
+      `Image storage refused the upload (HTTP ${res.status}${code ? `, ${code}` : ''}).`,
+  )
 }

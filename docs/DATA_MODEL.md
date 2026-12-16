@@ -26,6 +26,7 @@ erDiagram
 
 ## Invariants (rules that must never break)
 - `products.stock >= 0`, always (conditional update + unsigned column).
+- `products.stock` changes only by one atomic conditional increment or decrement, never by writing a new value, so admin stock changes and orders cannot overwrite each other (`App\Support\ProductCatalog::adjustStock`).
 - Stock taken by an order is returned exactly once, and only when that order is cancelled.
 - An order total equals the sum of its items' `unit_price_cents * quantity`, copied from the product at order time.
 - One `(user_id, idempotency_key)` maps to at most one order (unique index).
@@ -42,7 +43,7 @@ See the role table in `docs/SECURITY.md`.
 - [x] Primary key: `bigint` auto-increment (Laravel default)
 - [x] Owner field on user data: `user_id`
 - [x] `created_at` / `updated_at` on every table, stored in UTC
-- [x] Money: integer cents (`*_cents`), single currency, set in config
+- [x] Money: integer cents (`*_cents`), single currency USD (`CURRENCY` in `frontend/src/lib/money.ts`)
 - [x] Status fields: string enums backed by PHP enums, transitions above
 - [x] Delete: products soft-deleted (orders keep pointing at them); everything else hard
 - [x] Unique: `users.email`, `orders(user_id, idempotency_key)`, `cart_items(user_id, product_id)`

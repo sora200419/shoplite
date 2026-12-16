@@ -18,12 +18,26 @@ services:
       # Sanctum gives a session cookie (and checks CSRF) only for requests whose Origin or
       # Referer is the SPA. Keep in step with the frontend port and backend/phpunit.xml.
       SANCTUM_STATEFUL_DOMAINS: localhost:${SPA_PORT:-5173}
+      # S3 storage (config/filesystems.php). The app talks to SeaweedFS inside the Compose
+      # network; presigned upload URLs are signed for the address the browser uses, because the
+      # signature covers the Host header.
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_BUCKET: shoplite
+      AWS_ENDPOINT: http://s3:8333
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      S3_PUBLIC_URL: http://localhost:${S3_PORT:-8333}
     volumes:
       - ./backend:/var/www/html
+    # `storage` reaches the s3 service; no other container joins it (see the s3 service).
+    networks: [default, storage]
     depends_on:
       mysql:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      s3:
         condition: service_healthy
 
   nginx:
@@ -63,14 +77,31 @@ services:
       retries: 20
 
   # S3-compatible object storage. (MinIO no longer publishes public images, so SeaweedFS is used.)
-  # S3 credentials and the bucket are configured in M2.
+  # On the S3 API only the app's key can write; anonymous requests can only read the bucket
+  # (product images). `weed server` also runs a filer (8888), master (9333) and volume server
+  # with no authentication, so s3 sits alone on the `storage` network with the app (which holds
+  # the S3 keys anyway): no other container can reach it, and only the S3 port is published.
+  # Create the bucket once with `php artisan shoplite:storage-setup`.
   s3:
     image: chrislusf/seaweedfs:4.57
-    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.allowedOrigins=http://localhost:${SPA_PORT:-5173}"]
+    entrypoint: ["/bin/sh", "/usr/local/bin/shoplite-entrypoint.sh"]
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_BUCKET: shoplite
+      # The SPA uploads straight to S3 from the browser, so S3 must allow its origin (CORS).
+      S3_ALLOWED_ORIGINS: http://localhost:${SPA_PORT:-5173}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [storage]
     ports:
       - "127.0.0.1:${S3_PORT:-8333}:8333"
     volumes:
       - s3-data:/data
+      - ./docker/seaweedfs/entrypoint.sh:/usr/local/bin/shoplite-entrypoint.sh:ro
 
   mailpit:
     image: axllent/mailpit:v1.27.11
@@ -95,6 +126,10 @@ services:
       - ./frontend:/app
     depends_on:
       - nginx
+
+networks:
+  default:
+  storage:
 
 volumes:
   mysql-data:

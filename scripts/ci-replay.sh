@@ -5,9 +5,9 @@
 #
 # The copy is owned by that UID:GID (chown runs in a root container), like a runner's checkout,
 # so permission problems that only appear for other users show up here too.
-# Differences from CI: compose project "shoplite-ci-<uid>" and API_PORT 18000 + uid % 1000
-# (18000 for uid 1000, 18001 for uid 1001), so neither a running dev stack (port 8080) nor a
-# parallel replay for the other uid is disturbed. Replays for the same uid share a directory and
+# Differences from CI: compose project "shoplite-ci-<uid>", API_PORT 18000 + uid % 1000 and
+# S3_PORT 18100 + uid % 1000 (18000/18100 for uid 1000, 18001/18101 for uid 1001), so neither a
+# running dev stack (ports 8080, 8333) nor a parallel replay for the other uid is disturbed. Replays for the same uid share a directory and
 # compose project, so a lock makes a second one for that uid stop at once.
 # MUTATE_NO_NPM_HOME=1 removes the frontend HOME/npm cache settings from the copy, to prove the
 # replay catches the failure they prevent.
@@ -19,6 +19,7 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 dst=/tmp/shoplite-ci-$run_uid
 export COMPOSE_PROJECT_NAME=shoplite-ci-$run_uid
 api_port=$((18000 + run_uid % 1000))
+s3_port=$((18100 + run_uid % 1000))
 exec 9>"/tmp/shoplite-ci-$run_uid.lock"
 flock -n 9 || { echo "another replay for uid $run_uid is running; not starting"; exit 2; }
 fail=0
@@ -35,6 +36,7 @@ echo "copied $(find . -type f | wc -l) files; vendor=$([ -d backend/vendor ] && 
 cp .env.example .env
 sed -i "s/^UID=.*/UID=${run_uid}/; s/^GID=.*/GID=${run_gid}/" .env
 echo "API_PORT=${api_port}" >> .env
+echo "S3_PORT=${s3_port}" >> .env
 cp backend/.env.example backend/.env
 if [ "${MUTATE_NO_NPM_HOME:-0}" = 1 ]; then
   sed -i '/^      HOME: \/tmp$/d; /^      npm_config_cache: /d' docker-compose.yml
@@ -55,6 +57,9 @@ step nginx-up docker compose up -d nginx
 step smoke curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors --max-time 10 -o /dev/null -w "GET /up on :${api_port} -> %{http_code}\n" "http://localhost:${api_port}/up"
 step migrate docker compose exec -T app php artisan migrate --force --no-interaction
 step smoke-auth env API_BASE="http://localhost:${api_port}" scripts/smoke-auth.sh
+step storage-setup docker compose exec -T app php artisan shoplite:storage-setup
+step storage-setup-again docker compose exec -T app php artisan shoplite:storage-setup
+step smoke-products env API_BASE="http://localhost:${api_port}" S3_BASE="http://localhost:${s3_port}" scripts/smoke-products.sh
 
 # --- frontend job
 step frontend docker compose run --rm --no-deps -T frontend sh -c '

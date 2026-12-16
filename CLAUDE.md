@@ -10,7 +10,7 @@ Workflow: follow `~/.claude/skills/new-project/SOP.md` for this mode. Goal, scop
 ## Stack
 - Backend: Laravel (version pinned in `backend/composer.lock`), PHP-FPM (version pinned in `docker/php/Dockerfile`), MySQL 8, Redis, Horizon, Sanctum (SPA cookie auth)
 - Frontend: Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind (versions in `frontend/package-lock.json`)
-- Storage: SeaweedFS (S3 API; MinIO no longer publishes public images), presigned direct upload; mail: Mailpit (dev only)
+- Storage: SeaweedFS (S3 API; MinIO no longer publishes public images) with access keys from `.env`, public-read bucket `shoplite`, alone on the `storage` network with the app (its filer and master ports have no auth); images go browser → S3 with a signed POST form (S3 POST policy), never through PHP; mail: Mailpit (dev only)
 - Everything runs in Docker Compose; the host needs only Docker.
 - Hosting: none yet (local Docker Compose only). TODO: decide if a public demo is wanted.
 
@@ -26,7 +26,9 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Migrate: `docker compose exec app php artisan migrate`
 - Seed: `docker compose exec app php artisan db:seed`
 - Make an admin (the only way; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
+- Create the image bucket (safe to repeat; after a fresh s3 volume): `docker compose exec app php artisan shoplite:storage-setup`
 - Auth smoke test on the running, migrated stack (CSRF 419, full flow, 429 on Redis, 10 registrations of one email sent at once): `scripts/smoke-auth.sh` (`API_BASE=http://localhost:PORT` for another port)
+- Products smoke test after `storage-setup` (anonymous storage writes 403, signed upload and S3's own limits, Redis cache, 10 stock changes at once): `scripts/smoke-products.sh` (`API_BASE`, `S3_BASE` for other ports). It leaves a throwaway admin `smoke-admin-*` on that database.
 - Replay CI locally: `scripts/ci-replay.sh 1000:1000` and `scripts/ci-replay.sh 1001:1001` (the GitHub runner's ids, read from the first CI run's `id` output). It runs the CI steps on a clean copy of `git ls-files -co --exclude-standard`, since empty folders and ignored files do not exist in a clone. Run it from a script file, never piped into `bash -s`: `docker compose run` reads stdin and swallows the rest of the script.
 
 ## Environments
@@ -35,7 +37,7 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 | URL | API http://localhost:8080, SPA http://localhost:5173 | none | none |
 | Secrets from | `.env` and `backend/.env` (ignored) | — | — |
 
-- CI: `.github/workflows/ci.yml` builds and runs the same Docker Compose services (backend: pint, phpstan, pest on MySQL + Redis, nginx `/up` smoke check, migrate + `scripts/smoke-auth.sh`; frontend: check:lint, type-check, test, build). Runtime versions are pinned exactly in `docker-compose.yml` and `docker/php/Dockerfile`: PHP 8.4.28, phpredis 6.3.0, Composer 2.11.3, extension installer 2.13.4, Node 24.24.0, MySQL 8.4.13, Redis 7.4.12, Nginx 1.28.3, SeaweedFS 4.57, Mailpit 1.27.11. Not pinned: Debian `git`/`unzip` (used only by Composer to download packages). CI prints the versions it ran with; compare them with local after Dockerfile changes.
+- CI: `.github/workflows/ci.yml` builds and runs the same Docker Compose services (backend: pint, phpstan, pest on MySQL + Redis, nginx `/up` smoke check, migrate + `scripts/smoke-auth.sh`, `shoplite:storage-setup` twice + `scripts/smoke-products.sh`; frontend: check:lint, type-check, test, build). Runtime versions are pinned exactly in `docker-compose.yml` and `docker/php/Dockerfile`: PHP 8.4.28, phpredis 6.3.0, Composer 2.11.3, extension installer 2.13.4, Node 24.24.0, MySQL 8.4.13, Redis 7.4.12, Nginx 1.28.3, SeaweedFS 4.57, Mailpit 1.27.11. Not pinned: Debian `git`/`unzip` (used only by Composer to download packages). CI prints the versions it ran with; compare them with local after Dockerfile changes.
 - CI runs as uid 1001 (GitHub runner), local as 1000: replay with both uids (see "Replay CI locally") after changing Docker or CI files.
 
 ## Conventions
@@ -72,3 +74,8 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - **[2026-12-16] Reset guards between auth requests in one test**: When a Pest test sends a request after login or logout that must see the new auth state → call `$this->app['auth']->forgetGuards()` first, because the `sanctum` guard keeps the user from an earlier request. (F-009)
 - **[2026-12-16] Error flags from a one-shot load must clear**: When a store keeps an error from a one-time load (e.g. `loadError` from `/api/user`) → clear it on every later success that proves recovery, retry the load while it is set, and test "fails, then succeeds". (F-010)
 - **[2026-12-17] Change directory before backgrounding jobs**: When a shell line starts jobs with `&` → run `cd <dir> || exit` as its own statement first (never `cd <dir> && (A) & (B)`, where `&&` binds the `cd` to A's job only), and print each job's own exit code. (F-011)
+- **[2026-12-17] Prove storage limits with a real request**: When a plan or doc relies on storage refusing something (size, type, key, auth) → send the request that must be refused to the real SeaweedFS before writing it down, and keep that request in `scripts/smoke-products.sh`. (F-012)
+- **[2026-12-17] Read Redis db and prefix from config**: When a script or test inspects Redis keys written by Laravel → read the connection's database and prefix from config (`database.redis.cache.database`, cache prefix), never assume db 0. (F-013)
+- **[2026-12-17] Deltas and after-commit hooks never invite a repeat**: When a client sends a non-idempotent change (stock delta, create) and gets no answer or a 5xx → show "outcome unknown", reload the real state and clear the input; when an `afterCommit` step fails → log it and keep the success answer. (F-014)
+- **[2026-12-17] Bound numeric route ids**: When a route takes a numeric id → constrain it to `[0-9]{1,18}` and test a 20-digit id answers 404. (F-015)
+- **[2026-12-17] Isolate services with keyless ports**: When adding a compose service that opens any port without auth → put it on its own network with only its clients, and add a smoke check from another container that must fail to reach it. (F-015)
