@@ -71,3 +71,10 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **Fix**: login and register clear `loadError`, and the guard calls `fetchUser()` again while `loadError` is set. New Vitest cases in `stores/__tests__/auth.spec.ts` and `router/__tests__/guard.spec.ts` fail when either fix is removed.
 - **Rule destination**: project ledger, "Error flags from a one-shot load must clear".
 - **Recurrences**: none.
+
+### F-011 · 2026-12-17 · A parallel replay ran from the wrong directory
+- **What happened**: To run the two CI replays in parallel for the Symfony security update I wrote `cd /home/sora/shoplite && (A) & (B) & wait`. The 1001 replay printed `scripts/ci-replay.sh: No such file or directory` and exited 127; only the 1000 replay ran.
+- **Root cause**: wrong assumption. `&` binds looser than `&&`, so `cd … && (A)` became one background job and the `cd` never reached `(B)`, which ran from the home directory.
+- **Fix**: `cd /home/sora/shoplite || exit 9; (A) & (B) & wait`, and both replays were rerun together; both PASS. The wrong run was caught by printing each job's own exit code.
+- **Rule destination**: project ledger, "Change directory before backgrounding jobs" (global candidate; the global ledger is full, 30/30).
+- **Recurrences**: none.
