@@ -43,3 +43,31 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **Fix**: port 18000 + uid % 1000, nginx start as a visible step, a per-uid `flock` (a second replay for the same uid exits 2). Proven by running uid 1000 and 1001 at the same time: both PASS, `/up` 200 on :18000 and :18001; the referee repeated it and saw the duplicate refused.
 - **Rule destination**: automated as scripts/ci-replay.sh (per-uid port, nginx-up step, flock); global rule "Only stop processes you started" gets this as a recurrence source.
 - **Recurrences**: recurrence of Concordium Trusted Agents F-006.
+
+### F-007 · 2026-12-16 · Guard removal hit a redundant layer
+- **What happened**: In the M1 guard checks, removing `$request->session()->regenerate()` from `AuthController::login` left LoginTest "rotates the session id and CSRF token" green. The check could not show whether the test catches a missing rotation.
+- **Root cause**: missing information. I treated the controller line as the only rotation. Laravel 13's `SessionGuard::updateSession()` already calls `$this->session->regenerate(true)` on every login, so the controller line is a second layer.
+- **Fix**: the controller comment now names both layers. The guard check removed both (controller line plus the vendor call, both restored from backups and hash-checked), and the test then failed.
+- **Rule destination**: project ledger, "Guard checks remove every layer" (global candidate; the global ledger is full, 30/30).
+- **Recurrences**: none.
+
+### F-008 · 2026-12-16 · Smoke race count read 10 codes as one line
+- **What happened**: The first real run of `scripts/smoke-auth.sh` failed its race check with `1x422422…201…`. The statuses were right (one 201, nine 422), but `curl -w '%{http_code}'` prints no newline, so `cat` of the 10 files made one line and `grep -c '^201$'` found 0.
+- **Root cause**: not verified. The script was written while Docker was down, and the counting was never run until the stack was up.
+- **Fix**: each code is written with `echo "$code" >file`. Two dev runs and both CI replays then showed `1x201 9x422`.
+- **Rule destination**: project ledger, "Count curl codes one per line".
+- **Recurrences**: none.
+
+### F-009 · 2026-12-16 · Sanctum guard kept the user after logout in a test
+- **What happened**: SessionTest "logs out with 204, after which /api/user answers 401" got 200 after logout, although `assertGuest('web')` passed.
+- **Root cause**: wrong assumption. Every request in one Pest test runs in the same app, and the `sanctum` guard keeps the user it resolved on an earlier request. A real request starts a fresh app.
+- **Fix**: `$this->app['auth']->forgetGuards()` before the request after logout. `scripts/smoke-auth.sh` checks logout → 401 on the real stack.
+- **Rule destination**: project ledger, "Reset guards between auth requests in one test".
+- **Recurrences**: none.
+
+### F-010 · 2026-12-16 · Outage banner stayed after a successful login
+- **What happened**: The referee (review R1) found that the auth store set `loadError` when the first `/api/user` check failed, but `login()`/`register()` never cleared it and the router guard never retried the check. A user who logged in after an outage still saw "Could not reach the server", and a user with a valid session looked logged out until a reload.
+- **Root cause**: not verified. I tested the outage and the login separately, never one after the other.
+- **Fix**: login and register clear `loadError`, and the guard calls `fetchUser()` again while `loadError` is set. New Vitest cases in `stores/__tests__/auth.spec.ts` and `router/__tests__/guard.spec.ts` fail when either fix is removed.
+- **Rule destination**: project ledger, "Error flags from a one-shot load must clear".
+- **Recurrences**: none.

@@ -2,7 +2,14 @@
 
 namespace App\Providers;
 
+use App\Models\User;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -19,6 +26,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        Password::defaults(fn () => Password::min(8));
+
+        // Login brute-force limit: 5 attempts per minute per (lower-case email, client IP), then
+        // 429 with Retry-After. The counter lives in the cache store (Redis outside tests), so
+        // every PHP-FPM worker shares it. The 6th attempt is refused even with the right password.
+        RateLimiter::for('login', function (Request $request) {
+            $email = $request->input('email');
+            $email = is_string($email) ? Str::lower(trim($email)) : '';
+
+            return Limit::perMinute(5)->by($email.'|'.$request->ip());
+        });
+
+        // Used as the `can:admin` middleware on admin routes (M2 adds the first ones).
+        Gate::define('admin', fn (User $user): bool => $user->isAdmin());
     }
 }
