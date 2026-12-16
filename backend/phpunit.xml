@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="CACHE_STORE" value="array"/>
+        <!-- Tests must never touch dev data. docker-compose puts DB_DATABASE into the container's
+             environment, and Laravel's env() reads $_SERVER before $_ENV, while <env force> only
+             sets $_ENV and putenv(). So each key is forced in both places.
+             tests/Feature/HealthTest.php fails if this stops working.
+             The database name matches docker/mysql/init/01-test-database.sh. -->
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <server name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_DATABASE" value="shoplite_test" force="true"/>
+        <server name="DB_DATABASE" value="shoplite_test" force="true"/>
+        <env name="DB_URL" value=""/>
+        <!-- Separate Redis databases (dev uses 0 and 1). -->
+        <env name="REDIS_DB" value="2" force="true"/>
+        <server name="REDIS_DB" value="2" force="true"/>
+        <env name="REDIS_CACHE_DB" value="3" force="true"/>
+        <server name="REDIS_CACHE_DB" value="3" force="true"/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+    </php>
+</phpunit>

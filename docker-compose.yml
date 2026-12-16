@@ -1,0 +1,99 @@
+# Local development stack. Copy .env.example to .env first.
+# CI pins the same versions: keep .github/workflows/ci.yml in step with the image tags here.
+name: shoplite
+
+services:
+  app:
+    build:
+      context: ./docker/php
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    environment:
+      # Single source for DB credentials: the root .env. Real env vars win over backend/.env.
+      # (PHP-FPM passes them through: the official image sets clear_env = no.)
+      DB_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      DB_USERNAME: ${MYSQL_USER:?set MYSQL_USER in .env}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    volumes:
+      - ./backend:/var/www/html
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.28.3-alpine
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:80"
+    volumes:
+      - ./backend:/var/www/html:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  mysql:
+    image: mysql:8.4.13
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4.12-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # S3-compatible object storage. (MinIO no longer publishes public images, so SeaweedFS is used.)
+  # S3 credentials and the bucket are configured in M2.
+  s3:
+    image: chrislusf/seaweedfs:4.57
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.allowedOrigins=http://localhost:${SPA_PORT:-5173}"]
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    volumes:
+      - s3-data:/data
+
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+
+  frontend:
+    image: node:24.24.0-alpine
+    working_dir: /app
+    user: "${UID:-1000}:${GID:-1000}"
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    environment:
+      # The Vite dev server proxies /api and /sanctum here, so the SPA and API share one origin.
+      API_PROXY_TARGET: http://nginx:80
+      # Any UID/GID may run this container (CI runners use 1001), and most have no home
+      # directory in the image; give npm a writable home and cache.
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+    ports:
+      - "127.0.0.1:${SPA_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - nginx
+
+volumes:
+  mysql-data:
+  redis-data:
+  s3-data:

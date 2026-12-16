@@ -1,0 +1,66 @@
+# ShopLite
+
+## Mode
+MVP / personal work (learning + GitHub portfolio; judged by recruiters, no hard deadline).
+Workflow: follow `~/.claude/skills/new-project/SOP.md` for this mode. Goal, scope and milestones: `docs/BRIEF.md`. Entities and invariants: `docs/DATA_MODEL.md`. UI direction and screens: `docs/DESIGN.md`. Permissions, threats and privacy claims: `docs/SECURITY.md`. Current slice: `PLAN.md`.
+
+- MVP: keep it simple (KISS). Write the most direct code that works. The Redis cache, rate limits, queues and S3 storage are in scope only because BRIEF lists them as the showcase; add nothing beyond them for "future scale".
+- Money-like paths (stock, orders, payment state) still get concurrency tests and `harness-review` even in MVP mode.
+
+## Stack
+- Backend: Laravel (version pinned in `backend/composer.lock`), PHP-FPM (version pinned in `docker/php/Dockerfile`), MySQL 8, Redis, Horizon, Sanctum (SPA cookie auth)
+- Frontend: Vue 3 + Vite + TypeScript + Pinia + Vue Router + Tailwind (versions in `frontend/package-lock.json`)
+- Storage: SeaweedFS (S3 API; MinIO no longer publishes public images), presigned direct upload; mail: Mailpit (dev only)
+- Everything runs in Docker Compose; the host needs only Docker.
+- Hosting: none yet (local Docker Compose only). TODO: decide if a public demo is wanted.
+
+## Common Commands
+Run from the repo root inside WSL (`/home/sora/shoplite`).
+- Install backend deps: `docker compose run --rm --no-deps app composer install`
+- Install frontend deps: `docker compose run --rm --no-deps frontend npm ci`
+- Start: `docker compose up -d --build`
+- Test (backend, on MySQL `shoplite_test` + Redis): `docker compose exec app php artisan test`
+- Static analysis: `docker compose exec app vendor/bin/phpstan analyse --memory-limit=512M`
+- Lint (backend): `docker compose exec app vendor/bin/pint --test`
+- Frontend checks: `docker compose run --rm --no-deps frontend npm run check:lint` (also `type-check`, `test`, `build`)
+- Migrate: `docker compose exec app php artisan migrate`
+- Seed: `docker compose exec app php artisan db:seed`
+- Replay CI locally: `scripts/ci-replay.sh 1000:1000` and `scripts/ci-replay.sh 1001:127` (GitHub runner ids). It runs the CI steps on a clean copy of `git ls-files -co --exclude-standard`, since empty folders and ignored files do not exist in a clone. Run it from a script file, never piped into `bash -s`: `docker compose run` reads stdin and swallows the rest of the script.
+
+## Environments
+| | Local | Staging | Production |
+| --- | --- | --- | --- |
+| URL | API http://localhost:8080, SPA http://localhost:5173 | none | none |
+| Secrets from | `.env` and `backend/.env` (ignored) | — | — |
+
+- CI: `.github/workflows/ci.yml` builds and runs the same Docker Compose services (backend: pint, phpstan, pest on MySQL + Redis, nginx `/up` smoke check; frontend: check:lint, type-check, test, build). Runtime versions are pinned exactly in `docker-compose.yml` and `docker/php/Dockerfile`: PHP 8.4.28, phpredis 6.3.0, Composer 2.11.3, extension installer 2.13.4, Node 24.24.0, MySQL 8.4.13, Redis 7.4.12, Nginx 1.28.3, SeaweedFS 4.57, Mailpit 1.27.11. Not pinned: Debian `git`/`unzip` (used only by Composer to download packages). CI prints the versions it ran with; compare them with local after Dockerfile changes.
+- CI runs as uid 1001 (GitHub runner), local as 1000: replay with both uids (see "Replay CI locally") after changing Docker or CI files.
+
+## Conventions
+- API errors: `{ "error": { "code": "SNAKE_CASE", "message": "..." } }`; codes will be listed in `backend/app/Support/ErrorCode.php` (created in M1 with the first error code).
+- Validation: Laravel Form Requests on the server; the frontend shows the server's field errors.
+- Money: integer minor units (cents) in `*_cents` columns, never float.
+- Test data and test accounts live in the seeders; never paste passwords in chat.
+- Tests use `travel()` / `Carbon::setTestNow`, never the real date.
+- Logs never contain secrets, tokens, cookies or personal data.
+- Every external call (S3 storage, mail) has a timeout and an error message that names the cause.
+
+## Git
+- Branches: `feat/…`, `fix/…`, `chore/…`.
+- Conventional Commits (`feat(scope): …`); one slice per commit.
+- Never commit `.env*` (except `.env.example`), keys or build output.
+
+## Project Structure
+- `backend/` Laravel API · `frontend/` Vue SPA · `docker/` images and nginx config · `docs/` brief, data model, design, security.
+
+## Red Lines
+- Stock, orders, payment state, identity and roles: Plan first, test concurrency / replay / expiry / reordering, then `harness-review`.
+- Take the current user from the session, never from the request body; prices are read from the database, never from the client.
+- Secrets only in `.env` (ignored); `.env.example` keeps placeholders.
+- Database changes only through migrations.
+
+# Mishaps and Prevention Rules
+<!-- Project-specific lessons from harness-postmortem. One rule, at most 2 sentences, with date and source. -->
+- **[2026-12-14] Searches skip secrets files**: When searching this repo with grep, rg or find → exclude `.env*` in the command itself (`--exclude='.env*'`); never search first and filter the printed output. (F-001)
+- **[2026-12-14] Test env overrides set $_SERVER too**: When `backend/phpunit.xml` overrides a setting (DB, Redis, cache) → add both `<env force="true">` and `<server force="true">`, because Laravel's env() reads `$_SERVER` first, and keep `HealthTest` asserting the effective values. (F-003)
+- **[2026-12-14] MySQL init scripts work sourced or executed**: When editing `docker/mysql/init/*.sh` → keep all work inside a `( … )` subshell and prove it on a fresh volume at mode 644 and 755, plus one broken-SQL run that must exit non-zero. (F-004)
