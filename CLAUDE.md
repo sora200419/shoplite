@@ -25,7 +25,7 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Frontend checks: `docker compose run --rm --no-deps frontend npm run check:lint` (also `type-check`, `test`, `build`)
 - Migrate: `docker compose exec app php artisan migrate`
 - Seed: `docker compose exec app php artisan db:seed`
-- Replay CI locally: `scripts/ci-replay.sh 1000:1000` and `scripts/ci-replay.sh 1001:127` (GitHub runner ids). It runs the CI steps on a clean copy of `git ls-files -co --exclude-standard`, since empty folders and ignored files do not exist in a clone. Run it from a script file, never piped into `bash -s`: `docker compose run` reads stdin and swallows the rest of the script.
+- Replay CI locally: `scripts/ci-replay.sh 1000:1000` and `scripts/ci-replay.sh 1001:1001` (the GitHub runner's ids, read from the first CI run's `id` output). It runs the CI steps on a clean copy of `git ls-files -co --exclude-standard`, since empty folders and ignored files do not exist in a clone. Run it from a script file, never piped into `bash -s`: `docker compose run` reads stdin and swallows the rest of the script.
 
 ## Environments
 | | Local | Staging | Production |

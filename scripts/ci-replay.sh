@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replays .github/workflows/ci.yml locally on a clean copy of the repository's non-ignored files.
 #
-#   scripts/ci-replay.sh [UID:GID]     default 1000:1000; GitHub-hosted runners are 1001:127
+#   scripts/ci-replay.sh [UID:GID]     default 1000:1000; GitHub-hosted runners are 1001:1001
 #
 # The copy is owned by that UID:GID (chown runs in a root container), like a runner's checkout,
 # so permission problems that only appear for other users show up here too.
