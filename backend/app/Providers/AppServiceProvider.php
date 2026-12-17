@@ -38,7 +38,20 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($email.'|'.$request->ip());
         });
 
+        // Placing and cancelling orders: 10 per minute per user (both share one counter), then 429.
+        RateLimiter::for('orders', fn (Request $request) => Limit::perMinute(10)->by('orders|'.$this->who($request)));
+        // Cart writes: 60 per minute per user.
+        RateLimiter::for('cart', fn (Request $request) => Limit::perMinute(60)->by('cart|'.$this->who($request)));
+
         // Used as the `can:admin` middleware on the /api/admin routes (routes/api.php).
         Gate::define('admin', fn (User $user): bool => $user->isAdmin());
+    }
+
+    /** The logged-in user's id (these routes require login); the client IP otherwise. */
+    private function who(Request $request): string
+    {
+        $user = $request->user();
+
+        return $user instanceof User ? 'user:'.$user->id : 'ip:'.$request->ip();
     }
 }

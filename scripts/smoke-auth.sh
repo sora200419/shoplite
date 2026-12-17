@@ -130,6 +130,7 @@ else bad "the app's cache store is '$store' (want redis)"; fi
 #    the unique-index path itself.
 email="race-$run@example.test"
 for i in $(seq 1 10); do csrf "$work/race$i"; done
+pids=()
 for i in $(seq 1 10); do
   (
     while [ ! -e "$work/go" ]; do sleep 0.01; done # start line: all 10 fire together
@@ -138,10 +139,11 @@ for i in $(seq 1 10); do
       call "$work/race$i" POST /api/register "$(registration "$email")")
     echo "$code" >"$work/race$i.code"
   ) &
+  pids+=("$!")
 done
 sleep 0.5
 touch "$work/go"
-wait
+for p in "${pids[@]}"; do wait "$p"; done # by pid, never a bare wait (F-019)
 created=$(cat "$work"/race*.code | grep -c '^201$')
 summary=$(cat "$work"/race*.code | sort | uniq -c | awk '{ printf " %sx%s", $1, $2 }')
 duplicates=$(grep -l '"VALIDATION_FAILED"' "$work"/race*.body | xargs -r grep -l '"fields":{"email"' | wc -l)

@@ -31,6 +31,7 @@ jobs:
       - name: Versions
         run: |
           id
+          bash --version | head -n 1 # the smoke scripts run on the runner's bash (F-019)
           docker compose run --rm --no-deps -T app php -r 'echo "PHP ", PHP_VERSION, " / phpredis ", phpversion("redis"), PHP_EOL;'
           docker compose run --rm --no-deps -T app composer --version
           docker compose config --images
@@ -56,6 +57,9 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors --max-time 10 \
             -o /dev/null -w "GET /up -> %{http_code}\n" http://localhost:8080/up
 
+      - name: Smoke scripts write one status code per line and use no bare wait (FAILURES.md F-008, F-019)
+        run: scripts/lint-smoke.sh
+
       - name: Auth smoke test (CSRF, full flow, login rate limit on Redis, concurrent registration)
         run: |
           docker compose exec -T app php artisan migrate --force --no-interaction
@@ -68,6 +72,15 @@ jobs:
 
       - name: Products smoke test (S3 access rules, signed upload, Redis cache, concurrent stock changes)
         run: scripts/smoke-products.sh
+
+      - name: Orders smoke test (20 orders for stock 1, same-key and same-cart races, cancel vs expiry scan, scheduler, access, rate limit)
+        # Normally under 2 minutes (the scheduler check waits up to 90 s). The script is stopped by
+        # `timeout` after 5 minutes; timeout-minutes is the backstop (FAILURES.md F-019: a hung,
+        # log-flooding step once ran 5 minutes past the job's own limit).
+        timeout-minutes: 6
+        run: |
+          docker compose up -d scheduler
+          timeout 300 scripts/smoke-orders.sh
 
       - name: Logs on failure
         if: failure()

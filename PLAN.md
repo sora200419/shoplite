@@ -1,36 +1,39 @@
 # Plan: current slice
 
 ## Slice
-M2 products: public catalogue with search, sort and pages, cached in Redis; admin create, edit, delete and stock changes; product images uploaded from the browser straight to S3 storage (SeaweedFS) with a signed POST form; storage locked with access keys (closes M0 review item R9); product pages in the SPA.
-Branch `feat/m2-products`, one commit, merged through a PR.
+M3 orders: a server-side cart; placing an order reserves stock in one transaction (no overselling); `Idempotency-Key` makes a repeated or concurrent order request return the same order; unpaid orders are cancelled after 15 minutes by Laravel's scheduler (new `scheduler` service) and their stock returned exactly once; customers can cancel their own pending orders; cart, order list and order pages in the SPA.
+Branch `feat/m3-orders`, one commit, merged through a PR. The commit also carries the F-016 postmortem entries in `CLAUDE.md` and `FAILURES.md` that were left uncommitted on main.
 
-Change from the approved plan: the plan said "presigned PUT with Content-Length in the signature". SigV4 never signs Content-Length (the AWS SDK leaves it out), so a PUT URL could not limit the size. The upload is an S3 POST policy instead: `eq $key`, `eq $Content-Type`, `content-length-range 1..2 MB`, checked by SeaweedFS 4.57 itself. `POST /api/admin/uploads` returns `{key, url, fields, max_bytes, expires_in}`.
+Changes from the approved plan:
+- The idempotency lookup runs before the transaction, not inside it. Safety is the same either way: the unique index and inserting the order row first decide the race. Outside, the Pest race test can insert the competing order between the lookup and the insert without it being rolled back with the request's own savepoint (Pest runs every test inside a transaction).
+- The cart row lock (one cart cannot become two orders) is proved by `scripts/smoke-orders.sh` (10 keys on one cart at once), not by Pest: it needs two real concurrent transactions.
+- `ProductCatalog::adjustStock` reaches soft-deleted products only when returning stock (positive delta); taking stock still never touches them.
 
-## Phase 1: storage, data and backend
-- [x] SeaweedFS identities from `S3_ACCESS_KEY` / `S3_SECRET_KEY` (`docker/seaweedfs/entrypoint.sh`): keyed read/write on bucket `shoplite`, anonymous read only; health check; `app` waits for it
-- [x] Dependency `league/flysystem-aws-s3-v3:^3.35` (lockfile: additions only, `composer audit` clean)
-- [x] `s3` disk (connect 2 s, request 5 s, 2 retries) and signing-only `s3_public` disk; `php artisan shoplite:storage-setup` (idempotent, backoff, names endpoint and cause)
-- [x] Migration `create_products_table`, `Product` (only name, description, price fillable), factory
-- [x] `GET /api/products` (q, sort, page; LIKE escaped), `GET /api/products/{id}`; admin `POST /api/admin/uploads`, `POST/PATCH/DELETE /api/admin/products`, `POST /api/admin/products/{id}/stock`
-- [x] Stock only by atomic conditional increment/decrement → 409 `INSUFFICIENT_STOCK`; image key checked in storage before save → 422 or 503 `STORAGE_UNAVAILABLE`
-- [x] Versioned cache keys, version raised after commit
-- [x] Pest tests in `tests/Feature/Products/` (catalogue, admin, stock, upload, image check, cache, storage-setup)
+## Phase 1: data and backend
+- [x] Migrations `cart_items` (unique user + product), `orders` (unique user + idempotency_key, index status + expires_at), `order_items` (name and price copied); enums `OrderStatus`, `CancelReason`; `config/shoplite.php` (`order_ttl_minutes` 15)
+- [x] `GET /api/cart`, `PUT/DELETE /api/cart/items/{product}` (max 20 lines, 1–99, ≤ stock, deleted products 404 on add, shown unavailable in the cart)
+- [x] `POST /api/orders` (`OrderPlacement`: order row first, cart rows locked, stock by conditional update in product id order, prices from the database, unique-index race answered with the existing order), `GET /api/orders` (own, newest first, 10 per page), `GET /api/orders/{id}` (own, else 404)
+- [x] `POST /api/orders/{id}/cancel` and `shoplite:cancel-expired-orders` through `OrderCancellation` (row lock, status re-read, stock returned once, paid → 409); scheduled every minute without overlapping; one failing order does not stop the scan
+- [x] Error codes `CART_EMPTY`, `IDEMPOTENCY_KEY_REQUIRED`, `ORDER_NOT_PENDING` (`RequestRefused`); rate limits `orders` (10/min) and `cart` (60/min) per user
+- [x] Pest tests in `tests/Feature/Orders/` (cart, place, access, cancel, expired)
 
 ## Phase 2: frontend, smoke test, CI, docs
-- [x] `types/api.ts`, `api/products.ts`, `uploadToStorage` in `api/http.ts` (form fields then file, no cookies, 60 s timeout, S3 errors in words), `lib/money.ts`
-- [x] `ProductListView` (home: debounced search in the URL, sort, pages, skeleton, empty, retry), `ProductDetailView` (not found), `AdminProductsView` (create/edit with upload, stock change, delete); `requiresAdmin` guard; admin nav link
-- [x] Vitest: money, upload, list view, admin view, admin guard
-- [x] `scripts/smoke-products.sh`: anonymous storage writes 403, upload flow, S3 rejects oversize and changed type, missing key 422, storage CORS, Redis cache, 10 × −1 on stock 5 and 10 × +1 at once
-- [x] CI and `scripts/ci-replay.sh` (own S3_PORT): `storage-setup` twice, then `scripts/smoke-products.sh`
+- [x] `api/cart.ts`, `api/orders.ts` (Idempotency-Key header through `request`), `stores/cart.ts`, `lib/pendingOrder.ts` (key in sessionStorage until a clear answer), `lib/orderStatus.ts`
+- [x] `CartView` (quantities, remove, place order, unknown outcome → "Check again" with the same key, 409 marks the short line), `OrdersView`, `OrderDetailView` (countdown from `seconds_left`, cancel; unknown cancel outcome reloads instead of sending again); "Add to cart" on the product page; nav "Orders" and "Cart (n)"
+- [x] Vitest: cart store, `CartView` (key kept, reused, cleared; 409 line), `OrderDetailView` (fake-clock countdown, cancel unknown → reload, not found)
+- [x] `scripts/smoke-orders.sh`: 20 customers on stock 1, same key × 10, one cart × 10 keys, 3 cancels per order and 2 scans held at a product row lock then released together, scheduler cancels by itself, other user's order 404, 11th order 429
+- [x] `scheduler` service in `docker-compose.yml`; CI and `scripts/ci-replay.sh` start it and run `scripts/smoke-orders.sh`
 - [x] `docs/SECURITY.md`, `docs/DATA_MODEL.md`, `docs/BRIEF.md`, `README.md`, `CLAUDE.md` updated
 
 ## Verification gate
 - [x] Pest, phpstan, pint: all exit 0
 - [x] Frontend check:lint / type-check / test / build: all exit 0
-- [x] Each guard removed alone makes its named test fail, then restored from a backup: backend 12 (`can:admin`, stock condition, version bump after commit, version bump, failed bump caught, PATCH image check, id length, image exists, image type, size in the policy, fillable, LIKE escape), frontend 8 (admin guard, stale answers, upload without cookies, ambiguous price, decimal comma, unknown stock outcome ×2, save disabled), smoke 3 (stock condition, version bump, s3 network isolation)
-- [x] Review round 1 fixed: oversized product id → 404 (was 500); s3 on its own network (filer/master had no auth); unknown stock outcome reloads instead of "try again"; failed cache bump no longer fails a committed write; PATCH image check tested; `12,50` read as 12.50
-- [x] Fresh s3 volume (each CI replay starts with new volumes): `storage-setup` creates the bucket, then finds it; `scripts/smoke-products.sh` and `scripts/smoke-auth.sh` pass
-- [x] Browser walkthrough: search, sort, pages; admin creates a product with an image; edit shows at once; stock below 0 refused; customer cannot open `/admin/products`; 375 px width
-- [x] `scripts/ci-replay.sh 1000:1000` and `1001:1001` pass in parallel
-- [ ] `harness-review` passed
+- [x] Each guard removed alone makes its named test fail, then restored from a backup (sha256 equal): backend 8 (order row before stock, unique-index catch, re-read under lock, `withTrashed` in cancel and in `adjustStock`, owner scope, `throttle:orders`, price from the database), frontend 2 (same key on "Check again", cancel unknown → reload), smoke 3 (cart row lock → 4 × 201; `WHERE stock >= n` removed → 19 × 500; re-read under lock removed → stock 23 instead of 10). The smoke re-read check first passed with the guard removed: its race never overlapped (F-017), now forced with a held row lock
+- [x] `scripts/lint-smoke.sh` in CI and the replay: status codes written one per line (F-008 recurred, now automated); no bare `wait` (F-019)
+- [ ] First CI run hung in the orders smoke test (a bare `wait` inside `$( )` looped on the runner, F-019; not reproduced locally or in bash 5.1/5.2 containers): smoke scripts now wait by pid, `lint-smoke.sh` refuses the word `wait` in their code except as `wait "$var"`, the script runs under `timeout 300` in CI and the replay. Pending: the next CI run's orders smoke step passes
+- [x] `scripts/smoke-orders.sh`, `scripts/smoke-products.sh` and `scripts/smoke-auth.sh` pass on the dev stack
+- [x] Browser walkthrough (SPA on port 5180): add to cart, place order, countdown ticks, cancel returns stock (3 → 5); one user's cart ordered from two tabs → one order, the other tab refused; last unit taken by another buyer → line marked "Out of stock.", nothing ordered; cart, orders and order pages at 375 px without horizontal scroll. Found: a refusal that left the cart empty was not shown (the message sat inside the non-empty cart block); moved above the cart states, Vitest case added and proved by removing the fix
+- [x] `scripts/ci-replay.sh 1000:1000` and `1001:1001` pass in parallel (again after the review fixes)
+- [x] Review round 1 fixed: a 429/401/419 on "Check again" no longer drops an unknown order outcome (only a 400/409/422 with the order code's own error code refuses the order); `RequestRefused` is not reported to the log; "Add to cart" reloads the cart first and sends nothing if that fails; the open order key is stored per user; the scan's overlap lock expires after 5 minutes (was 24 h); the schedule test checks the cron expression and lock; key regex anchored with `\z`. Each fix has a test that fails without it
+- [x] `harness-review` passed (round 2; its two suggestions taken: comment fixed, refusals matched by status and code)
 - [ ] CI green on the PR; merged by the owner

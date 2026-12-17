@@ -56,10 +56,13 @@ step test docker compose run --rm -T app php artisan test
 step nginx-up docker compose up -d nginx
 step smoke curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors --max-time 10 -o /dev/null -w "GET /up on :${api_port} -> %{http_code}\n" "http://localhost:${api_port}/up"
 step migrate docker compose exec -T app php artisan migrate --force --no-interaction
+step lint-smoke scripts/lint-smoke.sh
 step smoke-auth env API_BASE="http://localhost:${api_port}" scripts/smoke-auth.sh
 step storage-setup docker compose exec -T app php artisan shoplite:storage-setup
 step storage-setup-again docker compose exec -T app php artisan shoplite:storage-setup
 step smoke-products env API_BASE="http://localhost:${api_port}" S3_BASE="http://localhost:${s3_port}" scripts/smoke-products.sh
+step scheduler-up docker compose up -d scheduler
+step smoke-orders env API_BASE="http://localhost:${api_port}" timeout 300 scripts/smoke-orders.sh # as in CI (F-019)
 
 # --- frontend job
 step frontend docker compose run --rm --no-deps -T frontend sh -c '

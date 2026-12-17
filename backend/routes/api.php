@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\UploadController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CartController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use Illuminate\Support\Facades\Route;
 
@@ -28,6 +30,22 @@ Route::pattern('product', '[0-9]{1,18}');
 // The catalogue is public (anyone may browse).
 Route::get('/products', [ProductController::class, 'index']);
 Route::get('/products/{product}', [ProductController::class, 'show']);
+
+// Same bound for order ids.
+Route::pattern('order', '[0-9]{1,18}');
+
+// The logged-in user's own cart and orders. Limits (AppServiceProvider): `cart` 60 writes and
+// `orders` 10 placements or cancellations per user per minute, then 429.
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/cart', [CartController::class, 'show']);
+    Route::put('/cart/items/{product}', [CartController::class, 'update'])->middleware('throttle:cart');
+    Route::delete('/cart/items/{product}', [CartController::class, 'destroy'])->middleware('throttle:cart');
+
+    Route::get('/orders', [OrderController::class, 'index']);
+    Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:orders');
+    Route::get('/orders/{order}', [OrderController::class, 'show']);
+    Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])->middleware('throttle:orders');
+});
 
 // Product management: admins only (the `admin` Gate in AppServiceProvider).
 Route::middleware(['auth:sanctum', 'can:admin'])->prefix('admin')->group(function () {

@@ -33,8 +33,20 @@ enum ErrorCode: string
     /** 419: the CSRF token (X-XSRF-TOKEN header) is missing or wrong. */
     case CsrfTokenMismatch = 'CSRF_TOKEN_MISMATCH';
 
-    /** 409: a stock change would take the stock below 0 (or above its maximum); nothing changed. */
+    /**
+     * 409: a stock change would take the stock below 0 (or above its maximum); nothing changed.
+     * For an order, `fields` names the product: { "items.{product_id}": ["..."] }.
+     */
     case InsufficientStock = 'INSUFFICIENT_STOCK';
+
+    /** 422: an order was placed with an empty cart; nothing was created. */
+    case CartEmpty = 'CART_EMPTY';
+
+    /** 400: POST /api/orders without a valid Idempotency-Key header (1-64 of A-Z a-z 0-9 _ -). */
+    case IdempotencyKeyRequired = 'IDEMPOTENCY_KEY_REQUIRED';
+
+    /** 409: the order can no longer be cancelled (it is paid). */
+    case OrderNotPending = 'ORDER_NOT_PENDING';
 
     /** 503: S3 image storage could not be reached; the cause is only in the server log. */
     case StorageUnavailable = 'STORAGE_UNAVAILABLE';

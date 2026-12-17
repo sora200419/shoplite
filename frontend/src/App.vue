@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { ApiError } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 
 const auth = useAuthStore()
+const cart = useCartStore()
 const router = useRouter()
+
+// The cart belongs to the logged-in user: load it on login, forget it on logout.
+watch(
+  () => auth.user?.id,
+  (id) => (id === undefined ? cart.clear() : cart.load()),
+  { immediate: true },
+)
 
 const loggingOut = ref(false)
 const logoutError = ref('')
@@ -34,6 +43,8 @@ async function logout() {
             <RouterLink v-if="auth.isAdmin" to="/admin/products" class="underline" data-test="nav-admin">
               Manage products
             </RouterLink>
+            <RouterLink to="/orders" class="underline" data-test="nav-orders">Orders</RouterLink>
+            <RouterLink to="/cart" class="underline" data-test="nav-cart">Cart ({{ cart.count }})</RouterLink>
             <RouterLink to="/account" class="font-medium" data-test="nav-user">{{ auth.user.name }}</RouterLink>
             <span
               data-test="nav-role"

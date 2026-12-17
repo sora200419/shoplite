@@ -19,10 +19,10 @@ None (no hard deadline).
 
 ## Acceptance criteria
 - [ ] `docker compose up -d --build` plus the documented setup commands bring up the whole stack from a clean clone.
-- [ ] 20 concurrent orders on a product with stock 1 produce exactly one order and stock 0.
-- [ ] Re-sending an order with the same `Idempotency-Key` returns the same order.
-- [ ] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome.
-- [ ] Login and order endpoints are rate limited.
+- [x] 20 concurrent orders on a product with stock 1 produce exactly one order and stock 0.
+- [x] Re-sending an order with the same `Idempotency-Key` returns the same order.
+- [ ] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome. (M3 done: cancelled within about a minute after 15 minutes, stock returned once even when a customer cancel races the scan. Pay vs cancel waits for M4.)
+- [x] Login and order endpoints are rate limited.
 - [ ] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
 - [ ] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
 - [ ] README shows architecture, screenshots and how to run it.
@@ -38,8 +38,8 @@ None (no hard deadline).
 | — | M0 walking skeleton | Compose up, `/up` 200, SPA loads, CI green |
 | — | M1 auth | Register/login/logout, roles, login rate limit |
 | — | M2 products | CRUD, search, cache, presigned upload |
-| — | M3 orders | Stock lock, idempotency, timeout cancel |
-| — | M4 payment | Mock pay, queued email, Horizon, scheduler |
+| — | M3 orders | Stock lock, idempotency, timeout cancel (scheduler) |
+| — | M4 payment | Mock pay, queued email, Horizon |
 | — | M5 frontend | All screens wired to the API |
 | — | M6 showcase | OpenAPI docs, seed data, README, tag v0.1.0 |
 

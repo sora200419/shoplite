@@ -40,6 +40,30 @@ services:
       s3:
         condition: service_healthy
 
+  # Laravel's scheduler: runs `shoplite:cancel-expired-orders` every minute (routes/console.php),
+  # so an unpaid order is cancelled at most about a minute after it expires. Same image and code as
+  # app, but it needs only MySQL and Redis (its overlap lock is in Redis), so it is not on the
+  # `storage` network.
+  scheduler:
+    build:
+      context: ./docker/php
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      DB_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      DB_USERNAME: ${MYSQL_USER:?set MYSQL_USER in .env}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    volumes:
+      - ./backend:/var/www/html
+    networks: [default]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.28.3-alpine
     ports:

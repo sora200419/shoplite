@@ -55,15 +55,15 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **What happened**: The first real run of `scripts/smoke-auth.sh` failed its race check with `1x422422…201…`. The statuses were right (one 201, nine 422), but `curl -w '%{http_code}'` prints no newline, so `cat` of the 10 files made one line and `grep -c '^201$'` found 0.
 - **Root cause**: not verified. The script was written while Docker was down, and the counting was never run until the stack was up.
 - **Fix**: each code is written with `echo "$code" >file`. Two dev runs and both CI replays then showed `1x201 9x422`.
-- **Rule destination**: project ledger, "Count curl codes one per line".
-- **Recurrences**: none.
+- **Rule destination**: automated as `scripts/lint-smoke.sh` (run in CI and `scripts/ci-replay.sh` before the smoke tests; fails on any `*.code` file written other than with `echo "$code" >file`, proved on a planted copy of both bad shapes). Was the project ledger rule "Count curl codes one per line".
+- **Recurrences**: 2026-12-17 (M3): the first run of `scripts/smoke-orders.sh` failed because its cart and rate-limit loops wrote `call … >"$work/….code"` straight from curl, the same bug, although the ledger rule existed. Fixed with `echo "$code" >file`; the rule is now enforced by `scripts/lint-smoke.sh` instead of the ledger.
 
 ### F-009 · 2026-12-16 · Sanctum guard kept the user after logout in a test
 - **What happened**: SessionTest "logs out with 204, after which /api/user answers 401" got 200 after logout, although `assertGuest('web')` passed.
 - **Root cause**: wrong assumption. Every request in one Pest test runs in the same app, and the `sanctum` guard keeps the user it resolved on an earlier request. A real request starts a fresh app.
 - **Fix**: `$this->app['auth']->forgetGuards()` before the request after logout. `scripts/smoke-auth.sh` checks logout → 401 on the real stack.
-- **Rule destination**: project ledger, "Reset guards between auth requests in one test".
-- **Recurrences**: none.
+- **Rule destination**: project ledger, "Reset guards between auth requests in one test" (rewritten 2026-12-17 to point at the `signIn()` helper).
+- **Recurrences**: 2026-12-17 (M3): order tests that switch from one user to another got 401. After the first `auth:sanctum` request the default guard is `sanctum`, so `actingAs($user)` without a guard name, even after `forgetGuards()`, did not sign the second user in. Fixed with `signIn()` in `backend/tests/Pest.php` (`forgetGuards()`, then `actingAs($user, 'web')`), used by every order test; 154 Pest tests pass.
 
 ### F-010 · 2026-12-16 · Outage banner stayed after a successful login
 - **What happened**: The referee (review R1) found that the auth store set `loadError` when the first `/api/user` check failed, but `login()`/`register()` never cleared it and the router guard never retried the check. A user who logged in after an outage still saw "Could not reach the server", and a user with a valid session looked logged out until a reload.
@@ -105,4 +105,32 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **Root cause**: not verified. I checked the S3 port's auth and the route's digits-only pattern, but not the edges: the largest id, and the other ports the same `weed server` opens.
 - **Fix**: `Route::pattern('product', '[0-9]{1,18}')` (Pest: PHP_INT_MAX + 1 and 20 digits → 404); s3 alone on a `storage` network with the app, plus a smoke check from nginx that must get "bad address" (it failed on the old setup). Docs narrowed.
 - **Rule destination**: project ledger, "Bound numeric route ids" and "Isolate services with keyless ports".
+- **Recurrences**: none.
+
+### F-016 · 2026-12-17 · A failed checkout let the next command move the wrong branch
+- **What happened**: After PR #3 merged I ran `git checkout main; git merge --ff-only origin/main` from Windows PowerShell. Windows git saw the WSL scripts' exec bits as local changes and refused the checkout, and the `;` still ran the merge, which fast-forwarded `feat/m2-products` to the merge commit instead of `main`.
+- **Root cause**: not verified. I chained dependent git commands with `;` and used Windows git for local work, although WSL git (which sees no changes) is the one this repo uses; Windows git is only needed to push.
+- **Fix**: checked out and fast-forwarded `main` with WSL git, and pointed `feat/m2-products` back at `5e9c996` (`git branch -f`, nothing lost: the merge commit is on `main`).
+- **Rule destination**: project ledger, "Local git runs in WSL, one step at a time".
+- **Recurrences**: none.
+
+### F-017 · 2026-12-17 · The cancel-vs-scan smoke check never made the race happen
+- **What happened**: `scripts/smoke-orders.sh` check 4 sent one customer cancel per expired order and two `shoplite:cancel-expired-orders` scans at the same moment, and passed. Removing the order row lock and status re-read from `OrderCancellation` (guard check) still passed: the scans boot Laravel through `docker compose exec` for about a second, so the HTTP cancels had committed before the scans listed anything, and nothing ever raced. The first guard check for the conditional stock decrement was also too weak: a read-then-write mutant that writes `stock = 0` over a 0 reports 0 changed rows in MySQL, so it refused the extra orders by accident.
+- **Root cause**: not verified. Starting requests "at once" was taken to mean they overlap, although the two kinds of competitor start at very different speeds; the global rule "Faults and races need a harness that produces them" already said so.
+- **Fix**: check 4 now holds the product row lock in another transaction (tinker, a marker file once the lock is held, 8 s), sends 3 cancels per order and 2 scans while it is held, then lets them go together: correct code → 30 × 200, stock 0 → 10; with the re-read removed → stock 23 (caught). The decrement guard check now removes the `WHERE stock >= n` condition: 1 × 201, 19 × 500 (caught).
+- **Rule destination**: global ledger, "Faults and races need a harness that produces them" (merged, source added).
+- **Recurrences**: none.
+
+### F-018 · 2026-12-17 · A 429 on "Check again" dropped an unknown order outcome
+- **What happened**: Review round 1 (R1, blocking): `CartView` treated every 4xx as a clear refusal of the order. After a timed-out "Place order", pressing "Check again" until the shared `orders` limit answered 429 (or a 401/419) cleared the pending Idempotency-Key, hid the "outcome unknown" notice and offered "Place order" again, although the first attempt may have created an order.
+- **Root cause**: wrong assumption: "4xx = the server refused the order". A 429, 401 or 419 is refused by middleware before the order code runs, so it refuses only that request and says nothing about an earlier attempt with the same key.
+- **Fix**: only 400/409/422 count as a refusal of the order (`isOrderRefusal`); a 429/401/419 while an earlier attempt is unanswered keeps the key and the notice. Vitest cases for 429, 401 and 419 on "Check again", and for a 429 on a first attempt; each fails with the old check (guard check).
+- **Rule destination**: global ledger, "Unknown money outcomes stay unknown; replays respect retention" (merged, source added).
+- **Recurrences**: none.
+
+### F-019 · 2026-12-17 · A bare `wait` hung the orders smoke test on the CI runner
+- **What happened**: The first CI run of PR #4 (run 50037443628) was cancelled after 25 minutes, 5 past the job's 20-minute limit. Checks 1-3 of `scripts/smoke-orders.sh` passed; in check 4, `burst`'s bare `wait` printed "wait: pid … is not a child of this shell" in an endless loop (over 40 MB of log) until the job was cancelled. It was not reproduced: not locally (bash 5.1.16), not in bash 5.2.15 and 5.2.21 (ubuntu:24.04) containers, not in either CI replay.
+- **Root cause**: not verified. Known: `burst` runs inside `$( )`, and check 4 is the only place where the main shell has a background job of its own (the lock holder) at that moment. Guess: the runner's shell walked that inherited job in the bare `wait` and looped. The replays run the scripts with the local bash, so a runner-only difference could not show there.
+- **Fix**: every smoke script waits for the pids it started (`wait "$p"`), which never asks the shell about jobs it did not start; `scripts/lint-smoke.sh` refuses the word `wait` anywhere in a smoke script's code (comments removed, quotes tracked) except as `wait "$var"`, so strings that say "wait" are refused too (49 planted cases including `if wait`, `while wait -n`, backticks and `eval`; it flags the 3 bare waits of the previous commit); `scripts/ci-replay.sh` runs the script under the same `timeout 300`; CI runs the script under `timeout 300` with `timeout-minutes: 6` as a backstop, and prints the runner's bash version. Confirmed only once a CI run's orders smoke step passes.
+- **Rule destination**: automated as `scripts/lint-smoke.sh`.
 - **Recurrences**: none.
