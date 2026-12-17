@@ -120,15 +120,21 @@ final class ProductCatalog
 
     /**
      * Adds $delta (negative to remove) to the stock in one conditional UPDATE, so concurrent
-     * changes (and M3's orders) are never lost. Returns false, changing nothing, when the result
-     * would be below 0 or above MAX_STOCK. Stock has no other way to change.
+     * changes (admins, orders, cancellations) are never lost. Returns false, changing nothing,
+     * when the result would be below 0 or above MAX_STOCK. Stock has no other way to change.
+     *
+     * Adding includes soft-deleted products: a cancelled order must get its stock back even if the
+     * product was deleted meanwhile (otherwise 0 rows change and the order could never be
+     * cancelled). Removing never touches a deleted product, so nothing deleted can be sold. Admin
+     * routes cannot reach a deleted product at all (route model binding excludes it).
      */
     public function adjustStock(Product $product, int $delta): bool
     {
-        $query = Product::query()->whereKey($product->id);
         $changed = $delta > 0
-            ? $query->where('stock', '<=', self::MAX_STOCK - $delta)->increment('stock', $delta)
-            : $query->where('stock', '>=', -$delta)->decrement('stock', -$delta);
+            ? Product::withTrashed()->whereKey($product->id)
+                ->where('stock', '<=', self::MAX_STOCK - $delta)->increment('stock', $delta)
+            : Product::query()->whereKey($product->id)
+                ->where('stock', '>=', -$delta)->decrement('stock', -$delta);
 
         if ($changed === 0) {
             return false;

@@ -36,6 +36,15 @@ erDiagram
 `pending` → `paid` · `pending` → `cancelled`. `paid` and `cancelled` are final.
 Every transition happens inside a transaction holding a row lock on the order, after re-reading its status.
 
+- A new order is `pending` with `expires_at` = placed + `config('shoplite.order_ttl_minutes')` (15).
+- `cancel_reason` says who cancelled it: `customer` (`POST /api/orders/{id}/cancel`) or `expired` (`shoplite:cancel-expired-orders`, run every minute by the `scheduler` service, for pending orders whose `expires_at` has passed). `cancelled_at` is set at the same time. Both are null otherwise.
+- `paid` comes with M4; until then only cancellation moves an order.
+
+## Stock and deleted products
+- Taking stock (placing an order) never touches a soft-deleted product: such a cart line is refused with 422 and must be removed.
+- Returning stock (cancelling) also reaches soft-deleted products, so their count stays right if they are restored. Both directions go through `ProductCatalog::adjustStock`.
+- Cart limits: at most 20 different products, quantity 1–99 per line, never above the current stock when set. A cart line whose product was deleted stays visible as unavailable and is left out of the total.
+
 ## Ownership and access
 See the role table in `docs/SECURITY.md`.
 

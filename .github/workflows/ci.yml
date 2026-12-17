@@ -56,6 +56,9 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors --max-time 10 \
             -o /dev/null -w "GET /up -> %{http_code}\n" http://localhost:8080/up
 
+      - name: Smoke scripts write one status code per line (FAILURES.md F-008)
+        run: scripts/lint-smoke.sh
+
       - name: Auth smoke test (CSRF, full flow, login rate limit on Redis, concurrent registration)
         run: |
           docker compose exec -T app php artisan migrate --force --no-interaction
@@ -68,6 +71,11 @@ jobs:
 
       - name: Products smoke test (S3 access rules, signed upload, Redis cache, concurrent stock changes)
         run: scripts/smoke-products.sh
+
+      - name: Orders smoke test (20 orders for stock 1, same-key and same-cart races, cancel vs expiry scan, scheduler, access, rate limit)
+        run: |
+          docker compose up -d scheduler
+          scripts/smoke-orders.sh
 
       - name: Logs on failure
         if: failure()

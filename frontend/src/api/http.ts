@@ -30,7 +30,7 @@ export class ApiError extends Error {
   }
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 function readCookie(name: string): string | null {
   const prefix = `${name}=`
@@ -38,8 +38,13 @@ function readCookie(name: string): string | null {
   return found === undefined ? null : decodeURIComponent(found.slice(prefix.length))
 }
 
-async function send(method: Method, path: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+async function send(
+  method: Method,
+  path: string,
+  body?: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { ...extraHeaders, Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') {
     const token = readCookie(XSRF_COOKIE)
@@ -108,15 +113,21 @@ async function ensureCsrfCookie(force: boolean): Promise<void> {
 /**
  * Calls the API and returns the parsed JSON (undefined for 204). Throws ApiError on any failure.
  * State-changing requests carry the CSRF token; a 419 (stale token) is retried once with a new one.
+ * `headers` adds request headers, e.g. an Idempotency-Key.
  */
-export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
   if (method !== 'GET') await ensureCsrfCookie(false)
 
-  let res = await send(method, path, body)
+  let res = await send(method, path, body, headers)
   if (res.status === 419 && method !== 'GET') {
     // Laravel rejects a stale token before running the request, so sending it again is safe.
     await ensureCsrfCookie(true)
-    res = await send(method, path, body)
+    res = await send(method, path, body, headers)
   }
 
   if (!res.ok) throw await toApiError(res)
