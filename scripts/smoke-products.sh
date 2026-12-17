@@ -232,7 +232,8 @@ else bad "cache: list $code, new list keys in redis db '$cache_db': $keys (want 
 call "$admin" POST /api/admin/products "$(product_json "smoke-stock-$run" 5)" >/dev/null
 stock_id=$(jget "$work/body" data.id)
 race() { # race DELTA LABEL: 10 parallel stock changes; prints a summary like " 5x200 5x409"
-  local delta=$1 label=$2 i
+  local delta=$1 label=$2 i p
+  local pids=()
   rm -f "$work/go"
   for i in $(seq 1 10); do
     cp "$admin" "$work/$label$i.jar"
@@ -241,10 +242,11 @@ race() { # race DELTA LABEL: 10 parallel stock changes; prints a summary like " 
       code=$(BODY="$work/$label$i.body" call "$work/$label$i.jar" POST "/api/admin/products/$stock_id/stock" "{\"delta\":$delta}")
       echo "$code" >"$work/$label$i.code"
     ) &
+    pids+=("$!")
   done
   sleep 0.5
   touch "$work/go"
-  wait
+  for p in "${pids[@]}"; do wait "$p"; done # by pid, never a bare wait (F-019)
   cat "$work/$label"*.code | sort | uniq -c | awk '{ printf " %sx%s", $1, $2 }'
 }
 summary=$(race -1 down)

@@ -98,8 +98,12 @@ stock_of() { # stock_of ID
 # at once. FUNC i prints a status code; each is saved with echo, one per line (curl -w prints no
 # newline, CLAUDE.md F-008), in $work/LABEL.i.code.
 # Prints a summary like " 1x201 19x409".
+# It waits for its own jobs by pid, never with a bare `wait`: burst runs inside $( ), and check 4
+# has the lock holder running in the background of the main shell. On the CI runner a bare `wait`
+# there looped forever on "pid ... is not a child of this shell" until the job was cancelled.
 burst() {
-  local label=$1 n=$2 func=$3 i
+  local label=$1 n=$2 func=$3 i p
+  local pids=()
   rm -f "$work/go"
   for i in $(seq 1 "$n"); do
     (
@@ -107,10 +111,11 @@ burst() {
       code=$("$func" "$i")
       echo "$code" >"$work/$label.$i.code"
     ) &
+    pids+=("$!")
   done
   sleep 0.5
   touch "$work/go"
-  wait
+  for p in "${pids[@]}"; do wait "$p"; done
   cat "$work/$label".*.code | sort | uniq -c | awk '{ printf " %sx%s", $1, $2 }'
 }
 

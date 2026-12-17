@@ -62,7 +62,7 @@ step storage-setup docker compose exec -T app php artisan shoplite:storage-setup
 step storage-setup-again docker compose exec -T app php artisan shoplite:storage-setup
 step smoke-products env API_BASE="http://localhost:${api_port}" S3_BASE="http://localhost:${s3_port}" scripts/smoke-products.sh
 step scheduler-up docker compose up -d scheduler
-step smoke-orders env API_BASE="http://localhost:${api_port}" scripts/smoke-orders.sh
+step smoke-orders env API_BASE="http://localhost:${api_port}" timeout 300 scripts/smoke-orders.sh # as in CI (F-019)
 
 # --- frontend job
 step frontend docker compose run --rm --no-deps -T frontend sh -c '
