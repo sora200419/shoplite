@@ -5,6 +5,36 @@ import { useAuthStore } from '@/stores/auth'
 
 afterEach(() => vi.unstubAllGlobals())
 
+function userAnswer(role: 'customer' | 'admin') {
+  return new Response(
+    JSON.stringify({ data: { id: 1, name: 'Ada', email: 'ada@example.test', role } }),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  )
+}
+
+describe('admin pages', () => {
+  it('send a logged-in customer home', async () => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(userAnswer('customer')))
+
+    await router.push('/admin/products')
+
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it('let an admin in', async () => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(userAnswer('admin')))
+
+    await router.push('/admin/products')
+
+    expect(router.currentRoute.value.name).toBe('admin-products')
+  })
+})
+
 describe('route guard', () => {
   it('checks the session again after an outage, so a logged-in user reaches /account', async () => {
     setActivePinia(createPinia())

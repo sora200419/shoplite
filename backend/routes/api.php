@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\UploadController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ProductController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,4 +19,21 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:lo
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
+});
+
+// A product id is 1 to 18 digits: longer numbers do not fit PHP's int, so they get 404 here
+// instead of a TypeError (500) in the controller.
+Route::pattern('product', '[0-9]{1,18}');
+
+// The catalogue is public (anyone may browse).
+Route::get('/products', [ProductController::class, 'index']);
+Route::get('/products/{product}', [ProductController::class, 'show']);
+
+// Product management: admins only (the `admin` Gate in AppServiceProvider).
+Route::middleware(['auth:sanctum', 'can:admin'])->prefix('admin')->group(function () {
+    Route::post('/uploads', [UploadController::class, 'store']);
+    Route::post('/products', [AdminProductController::class, 'store']);
+    Route::patch('/products/{product}', [AdminProductController::class, 'update']);
+    Route::post('/products/{product}/stock', [AdminProductController::class, 'adjustStock']);
+    Route::delete('/products/{product}', [AdminProductController::class, 'destroy']);
 });

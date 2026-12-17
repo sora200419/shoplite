@@ -31,6 +31,9 @@ async function logout() {
         <RouterLink to="/" class="text-lg font-semibold">ShopLite</RouterLink>
         <div class="flex items-center gap-3 text-sm">
           <template v-if="auth.user">
+            <RouterLink v-if="auth.isAdmin" to="/admin/products" class="underline" data-test="nav-admin">
+              Manage products
+            </RouterLink>
             <RouterLink to="/account" class="font-medium" data-test="nav-user">{{ auth.user.name }}</RouterLink>
             <span
               data-test="nav-role"

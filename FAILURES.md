@@ -78,3 +78,31 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **Fix**: `cd /home/sora/shoplite || exit 9; (A) & (B) & wait`, and both replays were rerun together; both PASS. The wrong run was caught by printing each job's own exit code.
 - **Rule destination**: project ledger, "Change directory before backgrounding jobs" (global candidate; the global ledger is full, 30/30).
 - **Recurrences**: none.
+
+### F-012 · 2026-12-17 · The M2 plan relied on a presigned PUT signing Content-Length
+- **What happened**: The approved M2 plan said the upload URL would be a presigned PUT with Content-Type and Content-Length signed, so storage would refuse a larger file. On real SeaweedFS a PUT with a bigger body than declared was accepted: SigV4 never signs Content-Length, so the 2 MB limit did not hold.
+- **Root cause**: wrong assumption. I wrote the size limit into the plan from memory of how signing works, without one real request against the storage service.
+- **Fix**: switched to an S3 POST policy (`Aws\S3\PostObjectV4`) with `content-length-range`, `eq $key` and `eq $Content-Type`; proven on SeaweedFS by `scripts/smoke-products.sh` (2 MB + 1 byte → 400 `EntityTooLarge`). The deviation is recorded in PLAN.md and reported to the user.
+- **Rule destination**: project ledger, "Prove storage limits with a real request" (global candidate; the global ledger is full, 30/30).
+- **Recurrences**: none.
+
+### F-013 · 2026-12-17 · The products smoke test looked for cache keys in Redis db 0
+- **What happened**: The first draft of the cache check in `scripts/smoke-products.sh` counted keys in Redis db 0 and found none; Laravel's cache store uses db 1 (`database.redis.cache.database`).
+- **Root cause**: wrong assumption. I assumed the default Redis database without reading the cache connection's config.
+- **Fix**: the script reads the db and key prefix from the app's config (`php artisan tinker`) and counts list keys before and after its own request, so other keys do not matter.
+- **Rule destination**: project ledger, "Read Redis db and prefix from config".
+- **Recurrences**: none.
+
+### F-014 · 2026-12-17 · A lost answer or a failed cache bump could apply a stock change twice
+- **What happened**: Review round 1 of M2 found two ways to repeat a stock change. (R3) After a timeout, lost connection or 5xx, the admin page said "Try again" and kept the delta, so a retry could apply it twice. (R4) `Cache::increment` ran after commit and threw when Redis failed, so a committed write answered 500 and invited a retry.
+- **Root cause**: missing information. Both are existing global rules ("Unknown money outcomes stay unknown", "An optional step never blocks the essential one") that I did not apply to a non-money resource and an after-commit hook.
+- **Fix**: the page treats only a 4xx as a refusal; otherwise it says the outcome is unknown, reloads the stock and clears the delta (Vitest: timeout, lost connection, 502, no second POST). `raiseVersion()` catches and logs (Pest: failing increment → 200 applied once, 201 one row). Both proven by guard runs.
+- **Rule destination**: project ledger, "Deltas and after-commit hooks never invite a repeat".
+- **Recurrences**: recurrence of the global rules above (sources PayPal F-010, leashpay F-006, evm-tx-engine F-002) in a new form; automation candidate: a review-checklist item "every non-idempotent call: what does the client do on timeout?".
+
+### F-015 · 2026-12-17 · Oversized ids answered 500 and SeaweedFS side ports had no auth
+- **What happened**: Review round 1 of M2 found (R1) `GET /api/products/99999999999999999999` → 500, because `whereNumber` let a number above PHP_INT_MAX reach an `int` parameter; and (R2) SeaweedFS's filer (8888) and master (9333) accept writes without keys from any container, so the docs' "every write needs keys" was false.
+- **Root cause**: not verified. I checked the S3 port's auth and the route's digits-only pattern, but not the edges: the largest id, and the other ports the same `weed server` opens.
+- **Fix**: `Route::pattern('product', '[0-9]{1,18}')` (Pest: PHP_INT_MAX + 1 and 20 digits → 404); s3 alone on a `storage` network with the app, plus a smoke check from nginx that must get "bad address" (it failed on the old setup). Docs narrowed.
+- **Rule destination**: project ledger, "Bound numeric route ids" and "Isolate services with keyless ports".
+- **Recurrences**: none.

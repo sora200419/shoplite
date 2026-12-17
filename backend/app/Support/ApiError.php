@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Exceptions\StorageUnavailable;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +49,10 @@ final class ApiError
 
         if ($e instanceof ValidationException) {
             return self::response(ErrorCode::ValidationFailed, 'The given data was invalid.', $e->status, $e->errors());
+        }
+
+        if ($e instanceof StorageUnavailable) {
+            return self::response(ErrorCode::StorageUnavailable, $e->getMessage(), 503);
         }
 
         if ($e instanceof AuthenticationException) {

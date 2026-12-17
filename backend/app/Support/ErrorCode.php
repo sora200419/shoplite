@@ -33,6 +33,12 @@ enum ErrorCode: string
     /** 419: the CSRF token (X-XSRF-TOKEN header) is missing or wrong. */
     case CsrfTokenMismatch = 'CSRF_TOKEN_MISMATCH';
 
+    /** 409: a stock change would take the stock below 0 (or above its maximum); nothing changed. */
+    case InsufficientStock = 'INSUFFICIENT_STOCK';
+
+    /** 503: S3 image storage could not be reached; the cause is only in the server log. */
+    case StorageUnavailable = 'STORAGE_UNAVAILABLE';
+
     /** 429: rate limit hit; the Retry-After header says how many seconds to wait. */
     case TooManyAttempts = 'TOO_MANY_ATTEMPTS';
 

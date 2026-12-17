@@ -1,11 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
+import ProductListView from '../views/ProductListView.vue'
 import { useAuthStore } from '@/stores/auth'
 
 declare module 'vue-router' {
   interface RouteMeta {
     /** Only for logged-in users; others go to the login page first. */
     requiresAuth?: boolean
+    /** Only for admins; logged-in customers go home. Use with requiresAuth. */
+    requiresAdmin?: boolean
     /** Only for logged-out users (login, register); logged-in users go home. */
     guestOnly?: boolean
   }
@@ -14,7 +16,18 @@ declare module 'vue-router' {
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'home', component: HomeView },
+    { path: '/', name: 'home', component: ProductListView },
+    {
+      path: '/products/:id(\\d+)',
+      name: 'product',
+      component: () => import('../views/ProductDetailView.vue'),
+    },
+    {
+      path: '/admin/products',
+      name: 'admin-products',
+      component: () => import('../views/AdminProductsView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
     {
       path: '/login',
       name: 'login',
@@ -46,6 +59,7 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+  if (to.meta.requiresAdmin && !auth.isAdmin) return { name: 'home' }
   if (to.meta.guestOnly && auth.isLoggedIn) return { name: 'home' }
   return true
 })

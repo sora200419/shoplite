@@ -38,7 +38,7 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($email.'|'.$request->ip());
         });
 
-        // Used as the `can:admin` middleware on admin routes (M2 adds the first ones).
+        // Used as the `can:admin` middleware on the /api/admin routes (routes/api.php).
         Gate::define('admin', fn (User $user): bool => $user->isAdmin());
     }
 }
