@@ -119,6 +119,17 @@ burst() {
   cat "$work/$label".*.code | sort | uniq -c | awk '{ printf " %sx%s", $1, $2 }'
 }
 
+# jar_copies JAR LABEL N: copies JAR to $work/LABEL.1.jar ... $work/LABEL.N.jar. Every request in
+# a burst gets its own copy, never a shared jar: curl writes the jar back when its request ends,
+# not atomically in the curl of the runner's image (Ubuntu 26.04, curl 8.18; 24.04's 8.5 too), so
+# a request starting meanwhile can read a jar with no XSRF-TOKEN line and is refused with 419
+# (FAILURES.md F-020). The local curl 7.81 never showed it, so local runs and CI replays cannot
+# catch a shared jar.
+jar_copies() {
+  local i
+  for i in $(seq 1 "$3"); do cp "$1" "$work/$2.$i.jar"; done
+}
+
 echo "smoke-orders against $api (Origin $origin)"
 curl -fsS --max-time 10 -o /dev/null "$api/up" || {
   echo "FAIL  API not reachable at $api/up"
@@ -156,7 +167,8 @@ else bad "last unit: carts$carts, orders$summary (want 1x201 19x409), stock $sto
 p2=$(new_product "smoke-order-key-$run" 5)
 c=$(customer key)
 call "$c" PUT "/api/cart/items/$p2" '{"quantity":1}' >/dev/null
-same_key() { BODY="$work/key.$1.body" IDEM="same-$run" call "$c" POST /api/orders; }
+jar_copies "$c" key 10
+same_key() { BODY="$work/key.$1.body" IDEM="same-$run" call "$work/key.$1.jar" POST /api/orders; }
 summary=$(burst key 10 same_key)
 ids=$(for i in $(seq 1 10); do jget "$work/key.$i.body" data.id; done | sort -u | tr '\n' ' ')
 stock=$(stock_of "$p2")
@@ -168,7 +180,8 @@ else bad "same key: codes$summary (want 9x200 1x201), order ids '$ids' (want one
 p3=$(new_product "smoke-order-cart-$run" 50)
 c=$(customer onecart)
 call "$c" PUT "/api/cart/items/$p3" '{"quantity":1}' >/dev/null
-other_keys() { BODY="$work/cart3.$1.body" IDEM="cart-$run-$1" call "$c" POST /api/orders; }
+jar_copies "$c" cart3 10
+other_keys() { BODY="$work/cart3.$1.body" IDEM="cart-$run-$1" call "$work/cart3.$1.jar" POST /api/orders; }
 summary=$(burst cart3 10 other_keys)
 stock=$(stock_of "$p3")
 if [ "$summary" = " 1x201 9x422" ] && [ "$stock" = 49 ]; then
@@ -195,8 +208,7 @@ id_list=$(
 )
 before=$(stock_of "$p4")
 moved=$(artisan_php "echo App\\Models\\Order::whereIn('id', [$id_list])->update(['expires_at' => now()->subMinute()]);")
-# Each of the 30 cancels gets its own copy of its customer's cookie jar: curl rewrites the jar it
-# was given, and 3 requests writing one file at once could lose the session.
+# Each of the 30 cancels gets its own copy of its customer's cookie jar (see jar_copies).
 for i in $(seq 1 30); do cp "$work/r$(((i - 1) % 10 + 1))" "$work/rc.$i.jar"; done
 cancel_or_scan() {
   local i=$1
