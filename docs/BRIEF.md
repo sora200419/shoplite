@@ -24,7 +24,7 @@ None (no hard deadline).
 - [ ] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome. (M3 done: cancelled within about a minute after 15 minutes, stock returned once even when a customer cancel races the scan. Pay vs cancel waits for M4.)
 - [x] Login and order endpoints are rate limited.
 - [ ] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
-- [ ] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
+- [x] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
 - [ ] README shows architecture, screenshots and how to run it.
 
 ## Out of scope (not doing)
