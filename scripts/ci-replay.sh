@@ -48,6 +48,8 @@ echo "copy owner: $(stat -c %u:%g "$dst/backend")"
 # --- backend job
 step build docker compose build app
 step versions sh -c "docker compose run --rm --no-deps -T app sh -c 'id; php -r \"echo \\\"PHP \\\", PHP_VERSION, \\\" / phpredis \\\", phpversion(\\\"redis\\\"), PHP_EOL;\"; composer --version' && docker compose config --images"
+# The smoke scripts run on this host's bash and curl, not the runner's (CI's Versions step prints those).
+step host-tools sh -c 'bash --version | head -n 1; curl --version | head -n 1' # F-019, F-020
 step install docker compose run --rm --no-deps -T app composer install --no-interaction --prefer-dist --no-progress -q
 step key docker compose run --rm --no-deps -T app php artisan key:generate --no-interaction
 step pint docker compose run --rm --no-deps -T app vendor/bin/pint --test
