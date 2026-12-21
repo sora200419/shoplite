@@ -130,9 +130,9 @@ hold_locks() {
 }
 
 # release_when NAME WANT ROWS: polls (at most 40 s) until WANT transactions from the app container
-# are queued for a lock on ROWS (see lock_waits), then releases hold_locks NAME. Prints "SEEN OTHERS": the most of our lock
-# waits it saw, proof that the requests really queued together (F-017, F-022), and the most lock
-# waits from other containers it saw (not counted towards WANT).
+# are queued for a lock on ROWS (see lock_waits), then releases hold_locks NAME. Prints "SEEN
+# OTHERS": the most of our lock waits it saw, proof that the requests really queued together
+# (F-017, F-022), and the most lock waits from other containers it saw (not counted towards WANT).
 release_when() {
   local name=$1 want=$2 rows=$3 seen=0 others=0 n m start
   start=$(date +%s)
@@ -262,10 +262,12 @@ else bad "one cart, many keys: codes$summary (want 1x201 9x422), stock $stock (w
 #    count: the scheduler container's minute scan may queue on the same rows, but it never stands
 #    in for one of the 6. On a shared dev database a scan also finds other runs' orders that have
 #    just expired, so a scan may report more than 2.
-#    So each of them read the round's orders as pending before any could return stock (each scan
-#    reports at least 2 found), and only the order row lock and the status re-read in OrderCancellation
-#    keep stock at +1 per order. Only the round's orders are expired, so a scan cannot cancel a
-#    later round's orders outside the race.
+#    So before any stock could come back, each cancel had loaded its order as pending, and each
+#    scan had listed the round's orders and loaded the first one as pending (it reaches the
+#    second only after the release); the 6 counted lock waits prove it, not the scans' "found"
+#    counts. Only the order row lock and the status re-read in OrderCancellation keep stock at
+#    +1 per order. Only the round's orders are expired, so a scan cannot cancel a later round's
+#    orders outside the race.
 p4=$(new_product "smoke-order-race-$run" 10)
 ids=()
 for i in $(seq 1 10); do

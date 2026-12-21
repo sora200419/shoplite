@@ -184,10 +184,10 @@ hold_locks() {
 }
 
 # release_when NAME WANT ROWS [NOT_BEFORE]: polls (at most 40 s) until WANT transactions from the
-# app container are queued for a lock on ROWS (see lock_waits) and the clock is past NOT_BEFORE (epoch seconds), then
-# releases hold_locks NAME. Prints "SEEN OTHERS": the most of our lock waits it saw, proof that
-# the requests really queued on the lock together (F-017), and the most lock waits from other
-# containers it saw (not counted towards WANT).
+# app container are queued for a lock on ROWS (see lock_waits) and the clock is past NOT_BEFORE
+# (epoch seconds), then releases hold_locks NAME. Prints "SEEN OTHERS": the most of our lock
+# waits it saw, proof that the requests really queued on the lock together (F-017), and the most
+# lock waits from other containers it saw (not counted towards WANT).
 release_when() {
   local name=$1 want=$2 rows=$3 not_before=${4:-0} seen=0 others=0 n m start
   start=$(date +%s)
