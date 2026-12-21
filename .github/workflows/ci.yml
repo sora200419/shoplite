@@ -83,6 +83,14 @@ jobs:
           docker compose up -d scheduler
           timeout 300 scripts/smoke-orders.sh
 
+      - name: Payment smoke test (same-key burst, pay vs cancel and vs expiry at a held row lock, queued email via Horizon and Mailpit, Horizon stop/start, access, rate limit)
+        # Normally about 2 minutes (it waits up to 30 s for each email). Stopped by `timeout` after
+        # 5 minutes, as the orders smoke test is (FAILURES.md F-019).
+        timeout-minutes: 6
+        run: |
+          docker compose up -d horizon
+          timeout 300 scripts/smoke-payment.sh
+
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100

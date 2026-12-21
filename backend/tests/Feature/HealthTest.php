@@ -15,6 +15,12 @@ it('runs the test suite against real MySQL, not SQLite', function () {
         ->and(DB::selectOne('select 1 as ok')->ok)->toBe(1);
 });
 
+it('runs queued jobs in-process and keeps mail in memory, whatever the container sets', function () {
+    // docker-compose sets QUEUE_CONNECTION=redis and MAIL_MAILER=smtp for the app (phpunit.xml).
+    expect(config('queue.default'))->toBe('sync')
+        ->and(config('mail.default'))->toBe('array');
+});
+
 it('uses Redis databases separate from dev', function () {
     // Dev uses Redis databases 0 (default) and 1 (cache); tests use 2 and 3.
     expect((int) config('database.redis.default.database'))->toBe(2)

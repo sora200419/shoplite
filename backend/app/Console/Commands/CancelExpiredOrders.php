@@ -38,7 +38,7 @@ class CancelExpiredOrders extends Command
                     continue;
                 }
                 // cancel() re-reads the status under a lock: an order the customer cancelled (or
-                // M4 paid) since the list above was read is left alone.
+                // paid) since the list above was read is left alone.
                 $after = $cancellation->cancel($order, CancelReason::Expired);
                 if ($after->cancel_reason === CancelReason::Expired && $after->status === OrderStatus::Cancelled) {
                     $cancelled++;

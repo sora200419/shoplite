@@ -244,7 +244,7 @@ stock=$(stock_of "$p4")
 states=$(artisan_php "echo App\\Models\\Order::whereIn('id', [$id_list])->where('status', 'cancelled')->count();")
 if [ "$before" = 0 ] && [ "$moved" = 10 ] && [ "$held" = yes ] && [ "$lock_rc" = 0 ] && [ "$gone" = yes ] &&
   [ "$summary" = " 30x200 2xscan-ok" ] && [ "$stock" = 10 ] && [ "$states" = 10 ]; then
-  ok "10 expired orders, 3 cancels each and 2 scans held at a row lock, then released together ->$summary, all cancelled once, stock 0 -> 10"
+  ok "10 expired orders, 3 cancels each (PHP-FPM runs 5 at once) and 2 scans against a product row lock held 8 s ->$summary, all cancelled once, stock 0 -> 10"
 else bad "cancel race: stock before $before (want 0), expired $moved (want 10), lock held $held exit $lock_rc marker removed $gone (want yes 0 yes; $(tail -n 2 "$work/lock.log" | tr '\n' ' ')), results$summary (want 30x200 2xscan-ok), stock after $stock (want 10), cancelled $states (want 10)"; fi
 
 # 5. The scheduler container cancels an expired order by itself (it runs every minute).

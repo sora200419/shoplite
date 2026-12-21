@@ -31,6 +31,7 @@ class OrderResource extends JsonResource
             'created_at' => $this->created_at->toIso8601ZuluString(),
             'expires_at' => $this->expires_at->toIso8601ZuluString(),
             'seconds_left' => $pending ? max(0, (int) floor(now()->diffInSeconds($this->expires_at))) : 0,
+            'paid_at' => $this->paid_at?->toIso8601ZuluString(),
             'cancelled_at' => $this->cancelled_at?->toIso8601ZuluString(),
             'cancel_reason' => $this->cancel_reason?->value,
             'items' => $this->items->map(fn (OrderItem $item): array => [

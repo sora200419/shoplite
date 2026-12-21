@@ -42,11 +42,20 @@ enum ErrorCode: string
     /** 422: an order was placed with an empty cart; nothing was created. */
     case CartEmpty = 'CART_EMPTY';
 
-    /** 400: POST /api/orders without a valid Idempotency-Key header (1-64 of A-Z a-z 0-9 _ -). */
+    /**
+     * 400: POST /api/orders or /api/orders/{id}/pay without a valid Idempotency-Key header (1-64
+     * of A-Z a-z 0-9 _ -).
+     */
     case IdempotencyKeyRequired = 'IDEMPOTENCY_KEY_REQUIRED';
 
-    /** 409: the order can no longer be cancelled (it is paid). */
+    /**
+     * 409: the order is no longer pending: a paid order cannot be cancelled; a cancelled, expired
+     * or already paid (with another key) order cannot be paid.
+     */
     case OrderNotPending = 'ORDER_NOT_PENDING';
+
+    /** 422: the payment's Idempotency-Key already paid another of the user's orders. */
+    case IdempotencyKeyReused = 'IDEMPOTENCY_KEY_REUSED';
 
     /** 503: S3 image storage could not be reached; the cause is only in the server log. */
     case StorageUnavailable = 'STORAGE_UNAVAILABLE';

@@ -34,8 +34,8 @@ Route::get('/products/{product}', [ProductController::class, 'show']);
 // Same bound for order ids.
 Route::pattern('order', '[0-9]{1,18}');
 
-// The logged-in user's own cart and orders. Limits (AppServiceProvider): `cart` 60 writes and
-// `orders` 10 placements or cancellations per user per minute, then 429.
+// The logged-in user's own cart and orders. Limits (AppServiceProvider): `cart` 60 writes,
+// `orders` 10 placements or cancellations and `payments` 10 payments per user per minute, then 429.
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/cart', [CartController::class, 'show']);
     Route::put('/cart/items/{product}', [CartController::class, 'update'])->middleware('throttle:cart');
@@ -45,6 +45,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:orders');
     Route::get('/orders/{order}', [OrderController::class, 'show']);
     Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])->middleware('throttle:orders');
+    Route::post('/orders/{order}/pay', [OrderController::class, 'pay'])->middleware('throttle:payments');
 });
 
 // Product management: admins only (the `admin` Gate in AppServiceProvider).

@@ -9,7 +9,9 @@ use App\Http\Resources\OrderResource;
 use App\Models\Order;
 use App\Models\User;
 use App\Support\ErrorCode;
+use App\Support\IdempotencyKey;
 use App\Support\OrderCancellation;
+use App\Support\OrderPayment;
 use App\Support\OrderPlacement;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,13 +25,10 @@ class OrderController extends Controller
 {
     public const PER_PAGE = 10;
 
-    /** The Idempotency-Key header: 1 to 64 letters, digits, "-" or "_" (a UUID fits). */
-    // \z, not $: `$` would also accept a trailing newline.
-    private const KEY_PATTERN = '/^[A-Za-z0-9_-]{1,64}\z/';
-
     public function __construct(
         private readonly OrderPlacement $placement,
         private readonly OrderCancellation $cancellation,
+        private readonly OrderPayment $payment,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -62,13 +61,7 @@ class OrderController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $key = $request->header('Idempotency-Key');
-        if (! is_string($key) || preg_match(self::KEY_PATTERN, $key) !== 1) {
-            throw new RequestRefused(
-                ErrorCode::IdempotencyKeyRequired,
-                'Send an Idempotency-Key header (1 to 64 letters, digits, "-" or "_"), new for each order.',
-            );
-        }
+        $key = IdempotencyKey::from($request, 'order');
 
         ['order' => $order, 'replayed' => $replayed] = $this->placement->place($this->user($request), $key);
         $response = (new OrderResource($order->load('items')))->response();
@@ -87,6 +80,22 @@ class OrderController extends Controller
         }
 
         return new OrderResource($after->load('items'));
+    }
+
+    /**
+     * Pays the order with the mock payment (App\Support\OrderPayment). The body is ignored: the
+     * amount is the order's own total and the user comes from the session. Another user's order
+     * answers 404 before the key is looked at.
+     */
+    public function pay(Request $request, int $order): JsonResponse
+    {
+        $found = $this->own($request, $order);
+        $key = IdempotencyKey::from($request, 'payment');
+
+        ['order' => $paid, 'replayed' => $replayed] = $this->payment->pay($this->user($request), $found, $key);
+        $response = (new OrderResource($paid->load('items')))->response()->setStatusCode(200);
+
+        return $replayed ? $response->header('Idempotent-Replayed', 'true') : $response;
     }
 
     /** The session user's order with this id, or 404 (also when it belongs to someone else). */

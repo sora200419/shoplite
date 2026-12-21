@@ -43,7 +43,7 @@ final class ApiError
         return match ($code) {
             ErrorCode::IdempotencyKeyRequired => 400,
             ErrorCode::InsufficientStock, ErrorCode::OrderNotPending => 409,
-            ErrorCode::CartEmpty, ErrorCode::ValidationFailed => 422,
+            ErrorCode::CartEmpty, ErrorCode::ValidationFailed, ErrorCode::IdempotencyKeyReused => 422,
             default => 400,
         };
     }

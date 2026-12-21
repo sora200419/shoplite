@@ -63,6 +63,7 @@ export interface Order {
   expires_at: string
   /** Seconds until an unpaid order is cancelled, counted by the server (0 unless pending). */
   seconds_left: number
+  paid_at: string | null
   cancelled_at: string | null
   cancel_reason: CancelReason | null
   items: OrderItem[]
@@ -108,6 +109,7 @@ export type ServerErrorCode =
   | 'CART_EMPTY'
   | 'IDEMPOTENCY_KEY_REQUIRED'
   | 'ORDER_NOT_PENDING'
+  | 'IDEMPOTENCY_KEY_REUSED'
   | 'STORAGE_UNAVAILABLE'
   | 'TOO_MANY_ATTEMPTS'
   | 'HTTP_ERROR'
