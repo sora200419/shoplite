@@ -95,11 +95,18 @@ stock_of() { # stock_of ID
   jget "$work/stock.json" data.stock
 }
 
-# lock_waits: transactions waiting for a row lock right now, counted by MySQL root inside the
-# mysql container (the app's own user may not read INNODB_TRX).
+# lock_waits ROWS: "OURS OTHERS", the transactions queued right now for a lock on one of ROWS
+# ("table:id ...", primary keys in the app's database $app_db, e.g. "products:7 orders:12"),
+# counted by MySQL root inside the mysql container (the app's own user may not read
+# performance_schema). OURS come from the app container ($app_host: PHP-FPM and docker compose
+# exec app), OTHERS from anywhere else, such as the scheduler container's minute scan: it can
+# queue on the same rows, and counted with ours it could stand in for a racer that has not
+# arrived yet. Waits on any other row are not counted at all.
 lock_waits() {
-  (cd "$repo" && docker compose exec -T mysql sh -c \
-    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -B -e "SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = '\''LOCK WAIT'\''" 2>/dev/null' \
+  local r rows=''
+  for r in $1; do rows="$rows${rows:+ OR }(l.OBJECT_NAME = '${r%%:*}' AND l.LOCK_DATA = '${r##*:}')"; done
+  (cd "$repo" && docker compose exec -T -e H="$app_host" -e D="$app_db" -e R="${rows:-FALSE}" mysql sh -c \
+    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -B -e "SELECT COUNT(DISTINCT IF(p.PROCESSLIST_HOST = '\''$H'\'', w.REQUESTING_ENGINE_TRANSACTION_ID, NULL)), COUNT(DISTINCT IF(p.PROCESSLIST_HOST = '\''$H'\'', NULL, w.REQUESTING_ENGINE_TRANSACTION_ID)) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID LEFT JOIN performance_schema.threads p ON p.THREAD_ID = w.REQUESTING_THREAD_ID WHERE l.OBJECT_SCHEMA = '\''$D'\'' AND l.INDEX_NAME = '\''PRIMARY'\'' AND ($R)" 2>/dev/null' \
     </dev/null 2>/dev/null)
 }
 
@@ -122,21 +129,24 @@ hold_locks() {
   done
 }
 
-# release_when NAME WANT: polls (at most 40 s) until WANT transactions are queued on a row lock,
-# then releases hold_locks NAME. Prints the most lock waits it saw: proof that the requests really
-# queued on the lock together (F-017, F-022).
+# release_when NAME WANT ROWS: polls (at most 40 s) until WANT transactions from the app container
+# are queued for a lock on ROWS (see lock_waits), then releases hold_locks NAME. Prints "SEEN OTHERS": the most of our lock
+# waits it saw, proof that the requests really queued together (F-017, F-022), and the most lock
+# waits from other containers it saw (not counted towards WANT).
 release_when() {
-  local name=$1 want=$2 seen=0 n start
+  local name=$1 want=$2 rows=$3 seen=0 others=0 n m start
   start=$(date +%s)
   while [ $(($(date +%s) - start)) -lt 40 ]; do
-    n=$(lock_waits)
-    n=${n:-0}
+    read -r n m <<<"$(lock_waits "$rows")"
+    case "$n" in '' | *[!0-9]*) n=0 ;; esac
+    case "$m" in '' | *[!0-9]*) m=0 ;; esac
     [ "$n" -gt "$seen" ] && seen=$n
+    [ "$m" -gt "$others" ] && others=$m
     [ "$n" -ge "$want" ] && break
     sleep 0.2
   done
   (cd "$repo" && docker compose exec -T app touch "storage/app/smoke-$name-release" </dev/null)
-  echo "$seen"
+  echo "$seen $others"
 }
 
 # burst LABEL N FUNC: runs FUNC 1..N in N background jobs that wait at a start line, then all go
@@ -180,6 +190,15 @@ curl -fsS --max-time 10 -o /dev/null "$api/up" || {
   echo "FAIL  API not reachable at $api/up"
   exit 2
 }
+# The host MySQL sees for connections from the app container, and the app's database (lock_waits
+# counts only waits from that host on that database's rows).
+read -r app_host app_db <<<"$(artisan_php "echo substr(strrchr(DB::selectOne('select user() as u')->u, '@'), 1).' '.DB::getDatabaseName();")"
+case "$app_host $app_db" in
+  ' '* | *' ' | *[!A-Za-z0-9._\ -]*)
+    echo "FAIL  cannot tell the app container's MySQL host and database (got '$app_host' '$app_db')"
+    exit 2
+    ;;
+esac
 
 admin="$work/admin"
 code=$(register "$admin" "smoke-order-admin-$run@example.test")
@@ -237,10 +256,14 @@ else bad "one cart, many keys: codes$summary (want 1x201 9x422), stock $stock (w
 #    The overlap is forced and counted (F-017, F-022): in 5 rounds of 2 orders, another transaction
 #    holds the product row lock, the round's 2 orders expire, then 2 cancels per order (4 HTTP
 #    requests: PHP-FPM runs 5 at once) and 2 scans (docker compose exec, not PHP-FPM) start. The
-#    lock is let go only once MySQL shows all 6 of them queued: each order's first canceller holds
-#    the order row and is queued at the product row, every other one is queued at the order row.
+#    lock is let go only once MySQL shows all 6 of them queued: the first to lock each order (a
+#    cancel or a scan) holds the order row and is queued at the product row, the others are queued
+#    at the order rows. Only waits on the round's product and order rows from the app container
+#    count: the scheduler container's minute scan may queue on the same rows, but it never stands
+#    in for one of the 6. On a shared dev database a scan also finds other runs' orders that have
+#    just expired, so a scan may report more than 2.
 #    So each of them read the round's orders as pending before any could return stock (each scan
-#    reports "2 found"), and only the order row lock and the status re-read in OrderCancellation
+#    reports at least 2 found), and only the order row lock and the status re-read in OrderCancellation
 #    keep stock at +1 per order. Only the round's orders are expired, so a scan cannot cancel a
 #    later round's orders outside the race.
 p4=$(new_product "smoke-order-race-$run" 10)
@@ -271,33 +294,48 @@ cancel_or_scan() {
   fi
 }
 before=$(stock_of "$p4")
-moved=0
+moved=''
 seen_min=99
+others_max=0
+rcs=''
 held_all=released
 found_all=yes
+scans=''
 summary=''
 for round in 1 2 3 4 5; do
   for i in 1 2 3 4; do cp "$work/r$((2 * round - 1 + (i - 1) % 2))" "$work/rc$round.$i.jar"; done
   pair="${ids[$((2 * round - 2))]},${ids[$((2 * round - 1))]}"
   hold_locks "rc$round-$run" "$p4"
   n=$(artisan_php "echo App\\Models\\Order::whereIn('id', [$pair])->update(['expires_at' => now()->subMinute()]);")
-  moved=$((moved + ${n:-0}))
-  release_when "rc$round-$run" 6 >"$work/rc$round.seen" &
+  moved="$moved$n,"
+  release_when "rc$round-$run" 6 "products:$p4 orders:${ids[$((2 * round - 2))]} orders:${ids[$((2 * round - 1))]}" >"$work/rc$round.seen" &
   watch_pid=$!
   summary="$summary$(burst "rc$round" 6 cancel_or_scan) |"
   wait "$watch_pid"
+  watch_rc=$?
   wait "$hold_pid"
-  seen=$(cat "$work/rc$round.seen")
-  [ "${seen:-0}" -lt "$seen_min" ] && seen_min=${seen:-0}
+  hold_rc=$?
+  rcs="$rcs$watch_rc/$hold_rc "
+  read -r seen others <"$work/rc$round.seen"
+  case "$seen" in '' | *[!0-9]*) seen=0 ;; esac
+  case "$others" in '' | *[!0-9]*) others=0 ;; esac
+  [ "$seen" -lt "$seen_min" ] && seen_min=$seen
+  [ "$others" -gt "$others_max" ] && others_max=$others
   [ "$(cat "$work/rc$round-$run.hold")" = released ] || held_all=no
-  for i in 5 6; do grep -q 'Expired orders: 2 found' "$work/scan$round.$i.log" || found_all=no; done
+  for i in 5 6; do
+    f=$(grep -o 'Expired orders: [0-9]* found' "$work/scan$round.$i.log" | grep -o '[0-9][0-9]*')
+    scans="$scans${f:-none},"
+    [ "${f:-0}" -ge 2 ] || found_all=no
+  done
+  scans="$scans "
 done
 stock=$(stock_of "$p4")
 states=$(artisan_php "echo App\\Models\\Order::whereIn('id', [$id_list])->where('status', 'cancelled')->count();")
-if [ "$before" = 0 ] && [ "$moved" = 10 ] && [ "$held_all" = released ] && [ "$seen_min" -ge 6 ] && [ "$found_all" = yes ] &&
+if [ "$before" = 0 ] && [ "$moved" = 2,2,2,2,2, ] && [ "$rcs" = '0/0 0/0 0/0 0/0 0/0 ' ] && [ "$held_all" = released ] &&
+  [ "$seen_min" -ge 6 ] && [ "$found_all" = yes ] &&
   [ "$summary" = "$(printf ' 4x200 2xscan-ok |%.0s' 1 2 3 4 5)" ] && [ "$stock" = 10 ] && [ "$states" = 10 ]; then
-  ok "10 expired orders in 5 rounds, each round 2 cancels per order and 2 scans all queued at a held product row lock (fewest lock waits in a round: $seen_min) then released ->$summary all cancelled once, stock 0 -> 10"
-else bad "cancel race: stock before $before (want 0), expired $moved (want 10), locks released $held_all, fewest lock waits in a round $seen_min (want >= 6), every scan found the round's 2 orders $found_all, results per round$summary (want 4x200 2xscan-ok each), stock after $stock (want 10), cancelled $states (want 10)"; fi
+  ok "10 expired orders in 5 rounds, each round 2 cancels per order and 2 scans all blocked behind a held product row lock (each order's first locker at the product row, the others at order rows; fewest of our lock waits in a round $seen_min, others not counted at most $others_max) then released ->$summary all cancelled once, stock 0 -> 10"
+else bad "cancel race: stock before $before (want 0), expired per round $moved (want 2 each), lock watcher/holder exit codes $rcs(want 0/0 each), locks released $held_all, fewest lock waits in a round $seen_min (want >= 6), orders found by each scan per round $scans(want 2 or more each: the round's 2, plus any other run's just expired) all $found_all, results per round$summary (want 4x200 2xscan-ok each), stock after $stock (want 10), cancelled $states (want 10)"; fi
 
 # 5. The scheduler container cancels an expired order by itself (it runs every minute).
 running=$(cd "$repo" && docker compose ps --status running --services </dev/null 2>/dev/null | grep -c '^scheduler$')
