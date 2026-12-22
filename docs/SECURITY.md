@@ -14,7 +14,7 @@
 | Customer (own data) | Own profile, cart, orders | Own cart; place, pay and cancel own pending orders | Other users' carts/orders; products; Horizon |
 | Admin | Everything above, all products, Horizon | Products and images | Pay or cancel other users' orders |
 
-Everyone who registers is a customer. The only way to make an admin is `php artisan shoplite:make-admin {email}` on the server, for a user who has already registered; no admin password exists in any file. Admin routes use the `can:admin` middleware (the `admin` Gate in `AppServiceProvider`). The Horizon dashboard (`/horizon` on the API port, with the SPA's session cookie) uses the same Gate in every environment, also `local`, where Horizon would otherwise let everyone in (`HorizonServiceProvider`); anyone else gets 403.
+Everyone who registers is a customer. An admin is made by `php artisan shoplite:make-admin {email}` on the server, for a user who has already registered. The one exception is for showing the app locally: `php artisan shoplite:demo` creates `demo-admin@shoplite.test`; it refuses to run unless `APP_ENV` is `local` or `testing`, and gives its two accounts a new random password on every run, printed once. No password exists in any file. Admin routes use the `can:admin` middleware (the `admin` Gate in `AppServiceProvider`). The Horizon dashboard (`/horizon` on the API port, with the SPA's session cookie) uses the same Gate in every environment, also `local`, where Horizon would otherwise let everyone in (`HorizonServiceProvider`); anyone else gets 403.
 
 ## Threats
 | Threat | Where | Defence | Test |
@@ -39,7 +39,7 @@ Everyone who registers is a customer. The only way to make an admin is `php arti
 | Mass assignment of `stock` or `image_key` | Product create and update | Neither is fillable; `stock` is set once on create, `image_key` only after the storage check | Pest `AdminProductTest` (`Product::create` ignores both) |
 | LIKE wildcards in search | `GET /api/products?q=` | `%`, `_` and `\` escaped, query bindings | Pest `CatalogTest` (`%` and `_` match literally) |
 | Mass assignment of `role` | Register | Controller passes only name, email, password; `role` not fillable | Pest `RegisterTest` (`role=admin` → customer), `RoleTest` (`User::create` ignores `role`) |
-| Privilege escalation to admin | Admin routes | `can:admin` Gate; role changed only by the `shoplite:make-admin` command | Pest `RoleTest`: customer → 403 `FORBIDDEN`, guest → 401, admin → 200 |
+| Privilege escalation to admin | Admin routes | `can:admin` Gate; role changed only by the `shoplite:make-admin` command and, with `APP_ENV` `local` or `testing` only, by `shoplite:demo` for its own demo admin | Pest `RoleTest`: customer → 403 `FORBIDDEN`, guest → 401, admin → 200; `DemoCommandTest`: refused in production with nothing created, the printed random password works and `password` does not |
 | Two registrations of one email at once | `POST /api/register` | Unique index on `users.email`; the losing insert becomes the same 422 as a normal duplicate, never a 500 | Pest `RegisterTest` (race recreated by inserting between validation and insert: this is the check for the unique-index path); `scripts/smoke-auth.sh`: 10 requests sent at once (PHP-FPM runs up to 5 in parallel) → exactly one 201, nine 422, no 5xx |
 | Open redirect after login | SPA `/login?redirect=` | Only paths inside the app; anything else goes to `/` | Vitest `redirect.spec.ts` |
 

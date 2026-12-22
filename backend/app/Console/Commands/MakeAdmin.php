@@ -8,8 +8,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
 /**
- * The only way to create an admin: promote a user who registered normally. No admin password
- * exists in any file.
+ * The way to create an admin: promote a user who registered normally. No admin password exists in
+ * any file. (Locally, shoplite:demo also creates a demo admin with a random password.)
  */
 class MakeAdmin extends Command
 {

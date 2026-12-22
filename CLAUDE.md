@@ -24,8 +24,8 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Lint (backend): `docker compose exec app vendor/bin/pint --test`
 - Frontend checks: `docker compose run --rm --no-deps frontend npm run check:lint` (also `type-check`, `test`, `build`)
 - Migrate: `docker compose exec app php artisan migrate`
-- Seed: `docker compose exec app php artisan db:seed`
-- Make an admin (the only way; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
+- Demo data (12 products with images, a customer, an admin, three orders; needs `storage-setup` first; `APP_ENV` local or testing only; safe to repeat, each run prints new random passwords): `docker compose exec app php artisan shoplite:demo` (`db:seed` runs the same)
+- Make an admin (the only way apart from the demo admin of `shoplite:demo`; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
 - Create the image bucket (safe to repeat; after a fresh s3 volume): `docker compose exec app php artisan shoplite:storage-setup`
 - Auth smoke test on the running, migrated stack (CSRF 419, full flow, 429 on Redis, 10 registrations of one email sent at once): `scripts/smoke-auth.sh` (`API_BASE=http://localhost:PORT` for another port)
 - Products smoke test after `storage-setup` (anonymous storage writes 403, signed upload and S3's own limits, Redis cache, 10 stock changes at once): `scripts/smoke-products.sh` (`API_BASE`, `S3_BASE` for other ports). It leaves a throwaway admin `smoke-admin-*` on that database.
@@ -49,7 +49,7 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Auth: Sanctum SPA cookie sessions; the SPA calls the API only through `frontend/src/api/http.ts` (CSRF cookie, timeout, error parsing). Admin routes use `can:admin`.
 - Validation: Laravel Form Requests on the server; the frontend shows the server's field errors.
 - Money: integer minor units (cents) in `*_cents` columns, never float.
-- Test data and test accounts live in the seeders; never paste passwords in chat.
+- Demo data and demo accounts come from `shoplite:demo` (images in `backend/database/seeders/images/`), test data from the factories; never paste passwords in chat.
 - Tests use `travel()` / `Carbon::setTestNow`, never the real date.
 - Logs never contain secrets, tokens, cookies or personal data.
 - Every external call (S3 storage, mail) has a timeout and an error message that names the cause.
