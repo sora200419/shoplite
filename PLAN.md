@@ -10,9 +10,9 @@ Branch `feat/m6-showcase`, cut from main at dce5599 (CI green). New dependency `
 - [x] Pest `DemoCommandTest`; `docs/SECURITY.md`, `CLAUDE.md` and code comments name this exception to `shoplite:make-admin`
 
 ## Phase 2: API docs
-- [ ] `/docs/api` and `/docs/api.json` (Scramble, local only): own view with SRI hashes, "Try it" and developer tools off
-- [ ] Cookie login and CSRF, the error envelope and codes, `Idempotency-Key` and `Retry-After` described
-- [ ] Pest `ApiDocsTest`: routes both ways, errors, keys, auth, and real responses compared with the document
+- [x] `/docs/api` and `/docs/api.json` (Scramble, local only): own view with SRI hashes, "Try it" and developer tools off
+- [x] Cookie login and CSRF, the error envelope and codes, `Idempotency-Key` and `Retry-After` described
+- [x] Pest `ApiDocsTest`: routes both ways, errors, keys, auth, and real responses compared with the document
 
 ## Phase 3: frontend
 - [ ] Tokens in `main.css`, `docs/DESIGN.md`, one look for navigation, cards, buttons, inputs and status badges

@@ -6,8 +6,11 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\OpenApi\Fails;
 use App\Support\ApiError;
 use App\Support\ErrorCode;
+use Dedoc\Scramble\Attributes\Endpoint;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,8 +22,11 @@ use Illuminate\Validation\ValidationException;
  * SPA authentication with Sanctum cookie sessions. The current user always comes from the
  * session, never from the request body.
  */
+#[Group('Account', weight: 1)]
 class AuthController extends Controller
 {
+    #[Endpoint(title: 'Register', description: 'Creates a customer account and logs it in.')]
+    #[Fails(400, ErrorCode::SessionRequired)]
     public function register(RegisterRequest $request): JsonResponse
     {
         if (! $request->hasSession()) {
@@ -51,6 +57,9 @@ class AuthController extends Controller
         return (new UserResource($user))->response()->setStatusCode(201);
     }
 
+    #[Endpoint(title: 'Log in')]
+    #[Fails(400, ErrorCode::SessionRequired)]
+    #[Fails(401, ErrorCode::InvalidCredentials)]
     public function login(LoginRequest $request): JsonResponse
     {
         if (! $request->hasSession()) {
@@ -74,6 +83,7 @@ class AuthController extends Controller
         return (new UserResource($user))->response();
     }
 
+    #[Endpoint(title: 'Log out')]
     public function logout(Request $request): Response
     {
         Auth::guard('web')->logout();
@@ -83,6 +93,7 @@ class AuthController extends Controller
         return response()->noContent();
     }
 
+    #[Endpoint(title: 'Current user')]
     public function me(Request $request): UserResource
     {
         /** @var User $user */

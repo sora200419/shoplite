@@ -8,10 +8,13 @@ use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\OpenApi\Fails;
 use App\Support\ApiError;
 use App\Support\ErrorCode;
 use App\Support\ProductCatalog;
 use App\Support\ProductImages;
+use Dedoc\Scramble\Attributes\Endpoint;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +23,7 @@ use Illuminate\Support\Facades\DB;
  * Product management. Every route here is behind `auth:sanctum` + `can:admin` (routes/api.php).
  * Every write marks the catalogue cache stale after it commits (ProductCatalog::changed).
  */
+#[Group('Admin', weight: 5)]
 class ProductController extends Controller
 {
     public function __construct(
@@ -27,6 +31,8 @@ class ProductController extends Controller
         private readonly ProductImages $images,
     ) {}
 
+    #[Endpoint(title: 'Create a product', description: '`image_key` is the `key` of an upload form whose file has been uploaded.')]
+    #[Fails(503, ErrorCode::StorageUnavailable)]
     public function store(StoreProductRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -55,6 +61,8 @@ class ProductController extends Controller
         return (new ProductResource($product))->response()->setStatusCode(201);
     }
 
+    #[Endpoint(title: 'Edit a product', description: 'Changes only the fields sent; `image_key: null` removes the image. Sending `stock` is refused (422): use the stock endpoint.')]
+    #[Fails(503, ErrorCode::StorageUnavailable)]
     public function update(UpdateProductRequest $request, Product $product): ProductResource
     {
         $data = $request->validated();
@@ -75,6 +83,8 @@ class ProductController extends Controller
         return new ProductResource($product->refresh());
     }
 
+    #[Endpoint(title: 'Change the stock', description: 'Adds `delta` (negative to remove) in one atomic update.')]
+    #[Fails(409, ErrorCode::InsufficientStock)]
     public function adjustStock(AdjustStockRequest $request, Product $product): JsonResponse
     {
         if (! $this->catalog->adjustStock($product, $request->delta())) {
@@ -88,6 +98,7 @@ class ProductController extends Controller
         return (new ProductResource($product->refresh()))->response();
     }
 
+    #[Endpoint(title: 'Delete a product', description: 'Existing orders keep their copy of the name and price.')]
     public function destroy(Product $product): Response
     {
         DB::transaction(function () use ($product): void {
