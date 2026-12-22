@@ -37,4 +37,4 @@ Changes from the approved plan:
 
 ## Follow-ups (each its own PR)
 - [ ] Run the smoke scripts in CI and in `scripts/ci-replay.sh` inside one pinned container image (bash, curl, python3 at fixed versions), so the replay runs them with the runner's tools instead of the host's (F-019, F-020: both were runner-only tool behaviour the replay could not show; review R4 of the F-020 PR)
-- [ ] `scripts/smoke-orders.sh` check 4: hold the lock until MySQL shows the waits, in rounds that fit PHP-FPM's 5 workers, like `smoke-payment.sh` (F-022)
+- [x] `scripts/smoke-orders.sh` check 4: hold the lock until MySQL shows the waits, in rounds that fit PHP-FPM's 5 workers, like `smoke-payment.sh` (F-022)

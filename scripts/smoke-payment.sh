@@ -149,11 +149,18 @@ await_mails() {
   mails_total "$@"
 }
 
-# lock_waits: transactions waiting for a row lock right now, counted by MySQL root inside the
-# mysql container (the app's own user may not read INNODB_TRX).
+# lock_waits ROWS: "OURS OTHERS", the transactions queued right now for a lock on one of ROWS
+# ("table:id ...", primary keys in the app's database $app_db, e.g. "products:7 orders:12"),
+# counted by MySQL root inside the mysql container (the app's own user may not read
+# performance_schema). OURS come from the app container ($app_host: PHP-FPM and docker compose
+# exec app), OTHERS from anywhere else, such as the scheduler container's minute scan: it can
+# queue on the same rows, and counted with ours it could stand in for a racer that has not
+# arrived yet. Waits on any other row are not counted at all.
 lock_waits() {
-  (cd "$repo" && docker compose exec -T mysql sh -c \
-    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -B -e "SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = '\''LOCK WAIT'\''" 2>/dev/null' \
+  local r rows=''
+  for r in $1; do rows="$rows${rows:+ OR }(l.OBJECT_NAME = '${r%%:*}' AND l.LOCK_DATA = '${r##*:}')"; done
+  (cd "$repo" && docker compose exec -T -e H="$app_host" -e D="$app_db" -e R="${rows:-FALSE}" mysql sh -c \
+    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -B -e "SELECT COUNT(DISTINCT IF(p.PROCESSLIST_HOST = '\''$H'\'', w.REQUESTING_ENGINE_TRANSACTION_ID, NULL)), COUNT(DISTINCT IF(p.PROCESSLIST_HOST = '\''$H'\'', NULL, w.REQUESTING_ENGINE_TRANSACTION_ID)) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID LEFT JOIN performance_schema.threads p ON p.THREAD_ID = w.REQUESTING_THREAD_ID WHERE l.OBJECT_SCHEMA = '\''$D'\'' AND l.INDEX_NAME = '\''PRIMARY'\'' AND ($R)" 2>/dev/null' \
     </dev/null 2>/dev/null)
 }
 
@@ -176,21 +183,25 @@ hold_locks() {
   done
 }
 
-# release_when NAME WANT [NOT_BEFORE]: polls (at most 40 s) until WANT transactions are queued on a
-# row lock and the clock is past NOT_BEFORE (epoch seconds), then releases hold_locks NAME. Prints
-# the most lock waits it saw: proof that the requests really queued on the lock together (F-017).
+# release_when NAME WANT ROWS [NOT_BEFORE]: polls (at most 40 s) until WANT transactions from the
+# app container are queued for a lock on ROWS (see lock_waits) and the clock is past NOT_BEFORE
+# (epoch seconds), then releases hold_locks NAME. Prints "SEEN OTHERS": the most of our lock
+# waits it saw, proof that the requests really queued on the lock together (F-017), and the most
+# lock waits from other containers it saw (not counted towards WANT).
 release_when() {
-  local name=$1 want=$2 not_before=${3:-0} seen=0 n start
+  local name=$1 want=$2 rows=$3 not_before=${4:-0} seen=0 others=0 n m start
   start=$(date +%s)
   while [ $(($(date +%s) - start)) -lt 40 ]; do
-    n=$(lock_waits)
-    n=${n:-0}
+    read -r n m <<<"$(lock_waits "$rows")"
+    case "$n" in '' | *[!0-9]*) n=0 ;; esac
+    case "$m" in '' | *[!0-9]*) m=0 ;; esac
     [ "$n" -gt "$seen" ] && seen=$n
+    [ "$m" -gt "$others" ] && others=$m
     [ "$n" -ge "$want" ] && [ "$(date +%s)" -gt "$not_before" ] && break
     sleep 0.2
   done
   (cd "$repo" && docker compose exec -T app touch "storage/app/smoke-$name-release" </dev/null)
-  echo "$seen"
+  echo "$seen $others"
 }
 
 # burst LABEL N FUNC: runs FUNC 1..N in N background jobs that hold at a start line, then all go
@@ -228,6 +239,15 @@ curl -fsS --max-time 10 -o /dev/null "$api/up" || {
   echo "FAIL  API not reachable at $api/up"
   exit 2
 }
+# The host MySQL sees for connections from the app container, and the app's database (lock_waits
+# counts only waits from that host on that database's rows).
+read -r app_host app_db <<<"$(artisan_php "echo substr(strrchr(DB::selectOne('select user() as u')->u, '@'), 1).' '.DB::getDatabaseName();")"
+case "$app_host $app_db" in
+  ' '* | *' ' | *[!A-Za-z0-9._\ -]*)
+    echo "FAIL  cannot tell the app container's MySQL host and database (got '$app_host' '$app_db')"
+    exit 2
+    ;;
+esac
 curl -fsS --max-time 10 -o /dev/null "$mailpit/api/v1/messages?limit=1" || {
   echo "FAIL  Mailpit not reachable at $mailpit"
   exit 2
@@ -294,19 +314,23 @@ pay_or_cancel() {
 }
 stock_before=$(stock_of "$product")
 seen_min=99
+others_max=0
 held_all=released
 summary=''
 one_each=0
 for round in 1 2 3 4 5; do
   for i in 1 2 3 4; do cp "$work/pc$((2 * round - 1 + (i - 1) % 2))" "$work/pc$round.$i.jar"; done
   hold_locks "pc$round-$run" "${ids[$((2 * round - 2))]},${ids[$((2 * round - 1))]}"
-  release_when "pc$round-$run" 4 >"$work/pc$round.seen" &
+  release_when "pc$round-$run" 4 "orders:${ids[$((2 * round - 2))]} orders:${ids[$((2 * round - 1))]}" >"$work/pc$round.seen" &
   watch_pid=$!
   summary="$summary$(burst "pc$round" 4 pay_or_cancel) |"
   wait "$watch_pid"
   wait "$hold_pid"
-  seen=$(cat "$work/pc$round.seen")
-  [ "${seen:-0}" -lt "$seen_min" ] && seen_min=${seen:-0}
+  read -r seen others <"$work/pc$round.seen"
+  case "$seen" in '' | *[!0-9]*) seen=0 ;; esac
+  case "$others" in '' | *[!0-9]*) others=0 ;; esac
+  [ "$seen" -lt "$seen_min" ] && seen_min=$seen
+  [ "$others" -gt "$others_max" ] && others_max=$others
   [ "$(cat "$work/pc$round-$run.hold")" = released ] || held_all=no
   for i in 1 2; do
     pair="$(cat "$work/pc$round.$i.code")/$(cat "$work/pc$round.$((i + 2)).code")"
@@ -320,7 +344,7 @@ stock_after=$(stock_of "$product")
 mails=$(await_mails "${paid:-0}" 30 "${emails[@]}")
 if [ "$held_all" = released ] && [ "$seen_min" -ge 4 ] && [ "$one_each" = 10 ] && [ "$((paid + cancelled))" = 10 ] &&
   [ "$stock_after" = "$((stock_before + cancelled))" ] && [ "$mails" = "$paid" ]; then
-  ok "10 orders, a payment and a cancel each, all 4 of a round queued at held row locks then released ->$summary one outcome per order ($paid paid, $cancelled cancelled), stock +$cancelled, $mails emails"
+  ok "10 orders, a payment and a cancel each, all 4 of a round queued at held row locks (fewest of our lock waits in a round $seen_min, others not counted at most $others_max) then released ->$summary one outcome per order ($paid paid, $cancelled cancelled), stock +$cancelled, $mails emails"
 else bad "pay vs cancel: locks released $held_all, fewest lock waits in a round $seen_min (want >= 4), orders with exactly one success $one_each (want 10), codes per round$summary paid/cancelled $counts (want sum 10), stock $stock_before -> $stock_after (want +cancelled), emails $mails (want $paid)"; fi
 
 # 3. Pay racing expiry: 4 payments queue on held row locks; the orders expire meanwhile; 2 expiry
@@ -353,12 +377,14 @@ pay_or_scan() {
 }
 stock_before=$(stock_of "$product")
 hold_locks "ex-$run" "$eid_list"
-release_when "ex-$run" 6 "$((expires + 1))" >"$work/ex.seen" &
+release_when "ex-$run" 6 "$(printf 'orders:%s ' "${eids[@]}")" "$((expires + 1))" >"$work/ex.seen" &
 watch_pid=$!
 summary=$(burst ex 6 pay_or_scan)
 wait "$watch_pid"
 wait "$hold_pid"
-seen=$(cat "$work/ex.seen")
+read -r seen others <"$work/ex.seen"
+case "$seen" in '' | *[!0-9]*) seen=0 ;; esac
+case "$others" in '' | *[!0-9]*) others=0 ;; esac
 held=$(cat "$work/ex-$run.hold")
 # Both scans read their list before the release, so between them they reach every order; one
 # more scan settles any order left behind before counting.
@@ -366,9 +392,9 @@ artisan_php "Artisan::call('shoplite:cancel-expired-orders'); echo 'scan';" >/de
 counts=$(artisan_php "echo App\\Models\\Order::whereIn('id', [$eid_list])->where('status', 'cancelled')->where('cancel_reason', 'expired')->count().'/'.App\\Models\\Order::whereIn('id', [$eid_list])->whereNotNull('paid_at')->count();")
 stock_after=$(stock_of "$product")
 mails=$(await_mails 1 8 "${eemails[@]}")
-if [ "$held" = released ] && [ "${seen:-0}" -ge 6 ] && [ "$summary" = " 4x409 2xscan-ok" ] && [ "$counts" = 4/0 ] &&
+if [ "$held" = released ] && [ "$seen" -ge 6 ] && [ "$summary" = " 4x409 2xscan-ok" ] && [ "$counts" = 4/0 ] &&
   [ "$stock_after" = "$((stock_before + 4))" ] && [ "$mails" = 0 ]; then
-  ok "4 payments and 2 scans queued at held row locks ($seen lock waits) while the orders expired ->$summary: all cancelled (expired), none paid, stock +4, no email"
+  ok "4 payments and 2 scans queued at held row locks ($seen lock waits; others not counted $others) while the orders expired ->$summary: all cancelled (expired), none paid, stock +4, no email"
 else bad "pay vs expiry: lock $held, lock waits seen $seen (want >= 6), results$summary (want 4x409 2xscan-ok), cancelled-expired/paid $counts (want 4/0), stock $stock_before -> $stock_after (want +4), emails $mails (want 0)"; fi
 
 # 4. Horizon stopped: the payment still succeeds and its email stays in the Redis queue; Horizon
