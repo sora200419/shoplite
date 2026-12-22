@@ -12,8 +12,8 @@ use RuntimeException;
 /**
  * Cancels a pending order and returns its stock, exactly once. Customers (POST
  * /api/orders/{id}/cancel) and the expiry scan (shoplite:cancel-expired-orders) both come here.
- * M4's payment must take the same row lock and re-read the status the same way, and must also
- * refuse an order whose expires_at has passed.
+ * App\Support\OrderPayment takes the same row lock and re-reads the status the same way, and
+ * refuses an order whose expires_at has passed, so a pay and a cancel never both succeed.
  *
  * Not final, so tests can make one cancellation fail.
  */
@@ -33,7 +33,7 @@ class OrderCancellation
     {
         return DB::transaction(function () use ($order, $reason): Order {
             // Lock the row, then read the status again: the copy passed in may be stale (another
-            // request or the scan may have cancelled it, or M4 paid it, since it was loaded).
+            // request or the scan may have cancelled it, or a payment paid it, since it was loaded).
             $current = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
             if ($current->status !== OrderStatus::Pending) {
                 return $current;

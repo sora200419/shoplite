@@ -28,6 +28,13 @@ services:
       AWS_ENDPOINT: http://s3:8333
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       S3_PUBLIC_URL: http://localhost:${S3_PORT:-8333}
+      # The order-paid email is queued on Redis and sent by the `horizon` service; links in it
+      # point at the SPA. Set here, so backend/.env cannot point them elsewhere. MAIL_MAILER too:
+      # a queued email keeps the name of the mailer it was queued with, and the worker sends it
+      # with that mailer (the `horizon` service's smtp settings, Mailpit).
+      QUEUE_CONNECTION: redis
+      MAIL_MAILER: smtp
+      SPA_URL: http://localhost:${SPA_PORT:-5173}
     volumes:
       - ./backend:/var/www/html
     # `storage` reaches the s3 service; no other container joins it (see the s3 service).
@@ -55,6 +62,7 @@ services:
       DB_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
       DB_USERNAME: ${MYSQL_USER:?set MYSQL_USER in .env}
       DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      QUEUE_CONNECTION: redis
     volumes:
       - ./backend:/var/www/html
     networks: [default]
@@ -63,6 +71,44 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # Horizon: the queue workers (supervisors in backend/config/horizon.php). They send the
+  # order-paid email through Mailpit's SMTP port (1025, inside the Compose network only). Same image
+  # and code as app; it needs MySQL (a job loads its order again), Redis (the queue) and Mailpit,
+  # not S3. `docker compose stop` sends SIGTERM (stop_signal below): Horizon lets the job in hand
+  # finish (each attempt is capped at 30 s, App\Mail\OrderPaidMail) and exits 0; the grace period
+  # leaves room for that before Docker sends SIGKILL. The dashboard is http://localhost:8080/horizon, admins only.
+  horizon:
+    build:
+      context: ./docker/php
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    command: ["php", "artisan", "horizon"]
+    # The php-fpm base image stops containers with SIGQUIT (php-fpm's graceful stop), which Horizon
+    # does not handle: as PID 1 it ignored it and Docker killed it after the grace period (exit
+    # 137). SIGTERM is Horizon's own graceful shutdown (exit 0); scripts/smoke-payment.sh checks it.
+    stop_signal: SIGTERM
+    environment:
+      DB_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      DB_USERNAME: ${MYSQL_USER:?set MYSQL_USER in .env}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      QUEUE_CONNECTION: redis
+      MAIL_MAILER: smtp
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      SPA_URL: http://localhost:${SPA_PORT:-5173}
+    volumes:
+      - ./backend:/var/www/html
+    networks: [default]
+    stop_grace_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
   nginx:
     image: nginx:1.28.3-alpine

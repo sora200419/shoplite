@@ -21,10 +21,10 @@ None (no hard deadline).
 - [ ] `docker compose up -d --build` plus the documented setup commands bring up the whole stack from a clean clone.
 - [x] 20 concurrent orders on a product with stock 1 produce exactly one order and stock 0.
 - [x] Re-sending an order with the same `Idempotency-Key` returns the same order.
-- [ ] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome. (M3 done: cancelled within about a minute after 15 minutes, stock returned once even when a customer cancel races the scan. Pay vs cancel waits for M4.)
+- [x] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome. (Cancelled within about a minute after 15 minutes, stock returned once even when a customer cancel races the scan; `scripts/smoke-payment.sh` races payments against cancels and against expiry with the rows held until all requests wait, and every order ends with exactly one outcome.)
 - [x] Login and order endpoints are rate limited.
 - [ ] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
-- [ ] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
+- [x] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
 - [ ] README shows architecture, screenshots and how to run it.
 
 ## Out of scope (not doing)

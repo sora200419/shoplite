@@ -5,9 +5,10 @@
 #
 # The copy is owned by that UID:GID (chown runs in a root container), like a runner's checkout,
 # so permission problems that only appear for other users show up here too.
-# Differences from CI: compose project "shoplite-ci-<uid>", API_PORT 18000 + uid % 1000 and
-# S3_PORT 18100 + uid % 1000 (18000/18100 for uid 1000, 18001/18101 for uid 1001), so neither a
-# running dev stack (ports 8080, 8333) nor a parallel replay for the other uid is disturbed. Replays for the same uid share a directory and
+# Differences from CI: compose project "shoplite-ci-<uid>", API_PORT 18000 + uid % 1000,
+# S3_PORT 18100 + uid % 1000 and MAILPIT_UI_PORT 18200 + uid % 1000 (18000/18100/18200 for uid
+# 1000, 18001/18101/18201 for uid 1001), so neither a running dev stack (ports 8080, 8333, 8025)
+# nor a parallel replay for the other uid is disturbed. Replays for the same uid share a directory and
 # compose project, so a lock makes a second one for that uid stop at once.
 # MUTATE_NO_NPM_HOME=1 removes the frontend HOME/npm cache settings from the copy, to prove the
 # replay catches the failure they prevent.
@@ -20,6 +21,7 @@ dst=/tmp/shoplite-ci-$run_uid
 export COMPOSE_PROJECT_NAME=shoplite-ci-$run_uid
 api_port=$((18000 + run_uid % 1000))
 s3_port=$((18100 + run_uid % 1000))
+mailpit_port=$((18200 + run_uid % 1000))
 exec 9>"/tmp/shoplite-ci-$run_uid.lock"
 flock -n 9 || { echo "another replay for uid $run_uid is running; not starting"; exit 2; }
 fail=0
@@ -37,6 +39,7 @@ cp .env.example .env
 sed -i "s/^UID=.*/UID=${run_uid}/; s/^GID=.*/GID=${run_gid}/" .env
 echo "API_PORT=${api_port}" >> .env
 echo "S3_PORT=${s3_port}" >> .env
+echo "MAILPIT_UI_PORT=${mailpit_port}" >> .env
 cp backend/.env.example backend/.env
 if [ "${MUTATE_NO_NPM_HOME:-0}" = 1 ]; then
   sed -i '/^      HOME: \/tmp$/d; /^      npm_config_cache: /d' docker-compose.yml
@@ -65,6 +68,8 @@ step storage-setup-again docker compose exec -T app php artisan shoplite:storage
 step smoke-products env API_BASE="http://localhost:${api_port}" S3_BASE="http://localhost:${s3_port}" scripts/smoke-products.sh
 step scheduler-up docker compose up -d scheduler
 step smoke-orders env API_BASE="http://localhost:${api_port}" timeout 300 scripts/smoke-orders.sh # as in CI (F-019)
+step horizon-up docker compose up -d horizon
+step smoke-payment env API_BASE="http://localhost:${api_port}" MAILPIT_BASE="http://localhost:${mailpit_port}" timeout 300 scripts/smoke-payment.sh
 
 # --- frontend job
 step frontend docker compose run --rm --no-deps -T frontend sh -c '

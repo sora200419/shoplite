@@ -43,6 +43,7 @@ const placed: Order = {
   created_at: '2026-03-02T10:00:00Z',
   expires_at: '2026-03-02T10:15:00Z',
   seconds_left: 900,
+  paid_at: null,
   cancelled_at: null,
   cancel_reason: null,
   items: [],

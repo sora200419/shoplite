@@ -39,8 +39,12 @@
              Origin: http://localhost:5173 (tests/TestCase.php). Same value as docker-compose.yml. -->
         <env name="SANCTUM_STATEFUL_DOMAINS" value="localhost:5173" force="true"/>
         <server name="SANCTUM_STATEFUL_DOMAINS" value="localhost:5173" force="true"/>
-        <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
+        <!-- docker-compose sets QUEUE_CONNECTION=redis and MAIL_MAILER=smtp (Mailpit) for the
+             app; tests must neither queue to the dev Redis nor send mail. HealthTest checks it. -->
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <server name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <server name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

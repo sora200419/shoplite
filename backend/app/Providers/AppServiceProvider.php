@@ -40,6 +40,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Placing and cancelling orders: 10 per minute per user (both share one counter), then 429.
         RateLimiter::for('orders', fn (Request $request) => Limit::perMinute(10)->by('orders|'.$this->who($request)));
+        // Payments: 10 per minute per user (replays of one key count too), then 429.
+        RateLimiter::for('payments', fn (Request $request) => Limit::perMinute(10)->by('payments|'.$this->who($request)));
         // Cart writes: 60 per minute per user.
         RateLimiter::for('cart', fn (Request $request) => Limit::perMinute(60)->by('cart|'.$this->who($request)));
 

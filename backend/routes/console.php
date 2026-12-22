@@ -14,3 +14,6 @@ Artisan::command('inspire', function () {
 // expires after 5 minutes (the default is 24 hours): if a run is killed (SIGKILL, OOM, crash)
 // and leaves its lock in the persisted Redis, expired orders wait at most that long, not a day.
 Schedule::command('shoplite:cancel-expired-orders')->everyMinute()->withoutOverlapping(5);
+
+// Horizon's dashboard charts (throughput and run time per queue and job) come from these snapshots.
+Schedule::command('horizon:snapshot')->everyFiveMinutes();
