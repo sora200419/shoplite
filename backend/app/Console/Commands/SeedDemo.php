@@ -151,15 +151,16 @@ class SeedDemo extends Command
         }
 
         [$customer, $new] = DB::transaction(function (): array {
-            // The row must exist to be locked. Until the end it is an ordinary customer's.
-            User::query()->insertOrIgnore([
+            // Creates the row or leaves it as it is, and locks it exclusively either way (INSERT ...
+            // ON DUPLICATE KEY UPDATE). An INSERT IGNORE would take a shared lock on an existing
+            // row, and simultaneous runs would deadlock on the next line. A new row is an ordinary
+            // customer's until the end.
+            User::query()->upsert([[
                 'name' => 'Demo Admin',
                 'email' => self::ADMIN_EMAIL,
                 'password' => Hash::make(Str::random(40)),
                 'role' => Role::Customer->value,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            ]], ['email'], ['email']);
             $admin = User::query()->where('email', self::ADMIN_EMAIL)->lockForUpdate()->sole();
             $new = $admin->role !== Role::Admin;
 

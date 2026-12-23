@@ -235,6 +235,7 @@ it('creates the products once when another first run finishes just before its tr
         User::factory()->create(['email' => SeedDemo::ADMIN_EMAIL]);
     }
     // The first transaction this run opens is the products' one; a whole other run comes first.
+    // (On one connection, so this shows that the role is read inside it, not that the lock holds.)
     $other = null;
     Event::listen(TransactionBeginning::class, function () use (&$other): void {
         if ($other === null) {
@@ -251,7 +252,9 @@ it('creates the products once when another first run finishes just before its tr
 it('creates all products or none, and prints no query values when the database refuses', function () {
     // The admin account is saved last in the products' transaction: a name too long for the column.
     User::saving(function (User $user): void {
-        $user->name = str_repeat('x', 300);
+        if ($user->role === Role::Admin) {
+            $user->name = str_repeat('x', 300);
+        }
     });
 
     $output = runDemo(exit: 1, hidePasswords: true);
