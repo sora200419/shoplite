@@ -1,21 +1,72 @@
 # ShopLite
 
-A small shop built with Laravel (API) and Vue 3 (SPA), running on Nginx + PHP-FPM, MySQL, Redis and S3-compatible storage (SeaweedFS) in Docker Compose. Work in progress.
+A small shop, from catalogue to paid order, built with a Laravel 13 API and a Vue 3 single-page app. It runs on Nginx + PHP-FPM, MySQL, Redis and S3-compatible storage in one Docker Compose stack.
 
-## What works now
-- Walking skeleton (M0): one `docker compose` stack with Nginx, PHP-FPM 8.4 (Laravel 13), MySQL 8.4, Redis 7.4, SeaweedFS, Mailpit and a Vite dev server (and a `scheduler` container running Laravel's scheduler since M3, a `horizon` container running the queue since M4).
-- `GET /up` health check (used by CI and the smoke tests).
-- Accounts (M1): register, log in, log out and "who am I" (`/api/register`, `/api/login`, `/api/logout`, `/api/user`) with Laravel Sanctum cookie sessions and CSRF protection. Logins are limited to 5 attempts per minute per email and IP (counter in Redis). Every API error has one shape: `{ "error": { "code", "message", "fields"? } }`.
-- Roles: everyone who registers is a customer; an existing user becomes an admin only through `php artisan shoplite:make-admin {email}`.
-- Vue pages for logging in, registering and the own account, with the server's field errors, a countdown after too many attempts, and route guards.
-- Products (M2): a public catalogue with search, sorting and pages (`/api/products`), cached in Redis and up to date the moment an admin changes something. Admins create, edit and delete products and change stock (`/api/admin/products`); stock only moves by atomic conditional updates, so it never goes below 0 even when changes race.
-- Product images go from the browser straight to S3 storage (SeaweedFS) with a form the API signs for one key, one image type and at most 2 MB; PHP never handles the file. Writes through the S3 API need access keys and anyone may read the images; SeaweedFS's other, keyless ports are reachable only from the app container (and the Docker host itself).
-- Vue pages: the product list (home), product details, and `/admin/products` for admins (create and edit with image upload, stock changes, delete).
-- Cart and orders (M3): a server-side cart (`/api/cart`, up to 20 products, 1–99 of each, current prices). Placing an order (`POST /api/orders`) turns the cart into an order in one transaction, with prices copied from the database and stock taken by atomic conditional updates, so 20 customers ordering the last unit at once give exactly one order. Each order attempt carries an `Idempotency-Key`: sending it again, even at the same moment, returns the same order instead of a second one. An order must be paid within 15 minutes; otherwise the `scheduler` service cancels it within about a minute and returns its stock. Customers can cancel a pending order themselves; a cancel and the expiry scan racing return the stock exactly once. Placing and cancelling orders is limited to 10 per minute per user.
-- Vue pages for the cart, the order list and the order details (countdown to the payment deadline, cancel). If the answer to "Place order" is lost, the page says the outcome is unknown and "Check again" re-sends the same key, so it can never place a second order.
-- Payment (M4): a mock payment (`POST /api/orders/{id}/pay`, no card data, no money) marks a pending order paid. It carries its own `Idempotency-Key`, so a repeated or concurrent payment pays once and sends one email; an order that was cancelled or reached its deadline is refused, and paying, cancelling and the expiry scan racing leave exactly one outcome. The confirmation email is queued on Redis after the payment commits and sent to Mailpit by the `horizon` worker (retried on failure); admins see the queue at `/horizon`. The order page has "Pay now (test payment)" and, if the answer is lost, "Check again" with the same key.
-- Backend tests (Pest) run against a real MySQL test database, not SQLite. Against the running stack, `scripts/smoke-auth.sh` checks CSRF, the full login flow, the rate limit on real Redis and 10 registrations of one email sent at once, `scripts/smoke-products.sh` checks the storage access rules, the signed upload, the Redis cache and 10 stock changes sent at once, `scripts/smoke-orders.sh` sends concurrent orders and cancels and checks the scheduler, and `scripts/smoke-payment.sh` races payments against each other, cancels and expiry, and checks the emails in Mailpit and a Horizon restart.
-- CI (GitHub Actions) builds the same images and runs Pint, Larastan, Pest, an Nginx smoke check, the four smoke tests, and the frontend lint, type-check, tests and build.
+![Product list](docs/images/products.png)
+
+| Paying an order | Managing products |
+| --- | --- |
+| ![An order waiting for payment, with a countdown](docs/images/order.png) | ![The admin page with the product form and stock changes](docs/images/admin.png) |
+
+| API documentation | On a phone |
+| --- | --- |
+| ![The generated API docs page](docs/images/api-docs.png) | <img src="docs/images/phone.png" alt="The product list at phone width" width="260"> |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser([Browser])
+
+    subgraph compose[Docker Compose]
+        frontend["frontend<br/>Vite dev server, Vue SPA"]
+        nginx["nginx"]
+        app["app<br/>PHP-FPM, Laravel API"]
+        scheduler["scheduler<br/>cancels expired orders"]
+        horizon["horizon<br/>queue workers"]
+        mysql[("mysql")]
+        redis[("redis<br/>cache, rate limits, queue")]
+        s3[("s3<br/>SeaweedFS")]
+        mailpit["mailpit<br/>catches emails"]
+    end
+
+    browser -->|SPA, /api, /sanctum| frontend
+    frontend -->|proxies API calls| nginx
+    nginx -->|FastCGI| app
+    app --> mysql
+    app --> redis
+    app -->|checks uploads| s3
+    browser ==>|"uploads images (signed form), reads them"| s3
+    scheduler --> mysql
+    scheduler --> redis
+    horizon --> redis
+    horizon --> mysql
+    horizon -->|SMTP| mailpit
+```
+
+The SPA and the API share one origin through the Vite proxy, so login uses an HTTP-only session cookie with CSRF protection instead of tokens in the browser. Only `app` can reach the storage service inside the network; the browser reaches its S3 port.
+
+## Designs worth reading
+
+- **No overselling.** Stock only moves through conditional updates that never take it below 0, inside the transaction that creates the order. Twenty customers ordering the last unit at once give exactly one order and stock 0.
+  Code: [`OrderPlacement`](backend/app/Support/OrderPlacement.php), [`ProductCatalog::adjustStock`](backend/app/Support/ProductCatalog.php). Tests: [`PlaceOrderTest`](backend/tests/Feature/Orders/PlaceOrderTest.php), and 20 real parallel requests in [`smoke-orders.sh`](scripts/smoke-orders.sh).
+- **Safe to send twice.** Placing and paying carry an `Idempotency-Key`, backed by a unique index. A repeat, even at the same moment, gets the same order back. If the answer is lost, the page says the outcome is unknown and "Check again" sends the same key.
+  Code: [`OrderPlacement`](backend/app/Support/OrderPlacement.php), [`OrderPayment`](backend/app/Support/OrderPayment.php), [`CartView`](frontend/src/views/CartView.vue). Tests: [`PlaceOrderTest`](backend/tests/Feature/Orders/PlaceOrderTest.php), [`PayOrderTest`](backend/tests/Feature/Orders/PayOrderTest.php).
+- **Pay against cancel.** An unpaid order expires after 15 minutes. Paying, cancelling and the expiry scan all lock the order row and read its status again, so exactly one of them wins and the stock comes back at most once.
+  Code: [`OrderPayment`](backend/app/Support/OrderPayment.php), [`OrderCancellation`](backend/app/Support/OrderCancellation.php). Tests: [`PayOrderTest`](backend/tests/Feature/Orders/PayOrderTest.php), and requests queued behind a held row lock in [`smoke-payment.sh`](scripts/smoke-payment.sh).
+- **Uploads that skip PHP.** The API signs a form for one key, one image type and at most 2 MB; the browser posts the file straight to storage, which enforces those limits. The API checks the stored object before a product may use it.
+  Code: [`ProductImages`](backend/app/Support/ProductImages.php). Tests: [`UploadTest`](backend/tests/Feature/Products/UploadTest.php), [`ProductImageTest`](backend/tests/Feature/Products/ProductImageTest.php), and real uploads in [`smoke-products.sh`](scripts/smoke-products.sh).
+
+## Features
+
+| Area | What it does |
+| --- | --- |
+| Accounts | Register, log in and out with Sanctum cookie sessions; customers and admins; 5 login attempts per minute per email and IP |
+| Catalogue | Search, sorting and pages, cached in Redis and refreshed when an admin changes something |
+| Cart and orders | Server-side cart, orders with prices copied from the database, cancelling, automatic expiry |
+| Payment | A mock payment (no card data, no money), then a confirmation email sent by a queue worker with retries |
+| Admin | Create, edit and delete products, upload images, change stock; the queue dashboard at `/horizon` |
+| API | One error format, documented with [Scramble](https://scramble.dedoc.co) from the code; tests compare the document with the routes and with real responses |
 
 ## Run it
 Needs Docker with Compose v2. On Windows, clone inside WSL (not under `/mnt/c`) for fast file access.
@@ -29,17 +80,22 @@ docker compose run --rm --no-deps frontend npm ci
 docker compose up -d --build
 docker compose exec app php artisan migrate
 docker compose exec app php artisan shoplite:storage-setup   # creates the image bucket; safe to run again
+docker compose exec app php artisan shoplite:demo            # demo products, accounts and orders; safe to run again
 ```
+
+The last command prints the passwords of `demo@shoplite.test` (a customer with an order waiting for payment) and `demo-admin@shoplite.test`. They are random, stored nowhere in plain text, and new on every run.
 
 | What | URL |
 | --- | --- |
-| SPA | http://localhost:5173 |
+| Shop | http://localhost:5173 |
 | API | http://localhost:8080 (health: `/up`) |
+| API docs | http://localhost:8080/docs/api (local only; needs internet, because the viewer comes from a CDN) |
+| OpenAPI document | http://localhost:8080/docs/api.json (local only; works offline) |
 | Mailpit (caught emails) | http://localhost:8025 |
-| Horizon (queue dashboard, admins only, log in through the SPA first) | http://localhost:8080/horizon |
+| Horizon (queue dashboard, admins only, log in through the shop first) | http://localhost:8080/horizon |
 | S3 API (SeaweedFS) | http://localhost:8333 |
 
-To get an admin, register in the SPA first, then promote that account:
+If a port is taken, change it in `.env`. To make a registered account an admin:
 
 ```bash
 docker compose exec app php artisan shoplite:make-admin you@example.com
@@ -57,10 +113,16 @@ scripts/smoke-orders.sh      # same, with the scheduler service running
 scripts/smoke-payment.sh     # same, with the horizon service running
 ```
 
+The Pest tests use a real MySQL database, not SQLite. The smoke scripts send requests that really overlap, which a test in one process cannot. [CI](.github/workflows/ci.yml) builds the same images and runs all of this; `scripts/ci-replay.sh` runs the same steps locally on a clean copy.
+
 ## Configuration
-- `.env` (repo root): ports and local database credentials for Docker Compose.
+- `.env` (repo root): ports and local database and storage credentials for Docker Compose.
 - `backend/.env`: Laravel settings; already points at the compose services.
+
 Neither file is committed; both `.env.example` files hold placeholders only.
+
+## More documentation
+[Data model and invariants](docs/DATA_MODEL.md) · [Permissions and threats](docs/SECURITY.md) · [Design](docs/DESIGN.md) · [Goal and scope](docs/BRIEF.md) · [Mistakes made and what they changed](FAILURES.md)
 
 ## Known limitations
 - Payments are simulated; no real money moves.

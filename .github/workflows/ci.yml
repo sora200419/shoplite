@@ -71,6 +71,17 @@ jobs:
           docker compose exec -T app php artisan shoplite:storage-setup
           docker compose exec -T app php artisan shoplite:storage-setup
 
+      - name: Demo data (twice; the second run must find everything and exit 0)
+        run: |
+          docker compose exec -T app php artisan shoplite:demo --hide-passwords
+          docker compose exec -T app php artisan shoplite:demo --hide-passwords
+
+      - name: OpenAPI document through Nginx (200 and valid JSON with paths)
+        run: |
+          set -o pipefail
+          curl --fail --silent --show-error --max-time 30 http://localhost:8080/docs/api.json \
+            | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d["paths"]; print("OpenAPI", d["openapi"], "-", len(d["paths"]), "paths")'
+
       - name: Products smoke test (S3 access rules, signed upload, Redis cache, concurrent stock changes)
         run: scripts/smoke-products.sh
 

@@ -65,6 +65,13 @@ step lint-smoke scripts/lint-smoke.sh
 step smoke-auth env API_BASE="http://localhost:${api_port}" scripts/smoke-auth.sh
 step storage-setup docker compose exec -T app php artisan shoplite:storage-setup
 step storage-setup-again docker compose exec -T app php artisan shoplite:storage-setup
+step demo docker compose exec -T app php artisan shoplite:demo --hide-passwords
+step demo-again docker compose exec -T app php artisan shoplite:demo --hide-passwords
+api_docs() {
+  curl --fail --silent --show-error --max-time 30 "http://localhost:${api_port}/docs/api.json" \
+    | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d["paths"]; print("OpenAPI", d["openapi"], "-", len(d["paths"]), "paths")'
+}
+step api-docs api_docs # pipefail is set above
 step smoke-products env API_BASE="http://localhost:${api_port}" S3_BASE="http://localhost:${s3_port}" scripts/smoke-products.sh
 step scheduler-up docker compose up -d scheduler
 step smoke-orders env API_BASE="http://localhost:${api_port}" timeout 300 scripts/smoke-orders.sh # as in CI (F-019)
