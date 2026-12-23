@@ -18,14 +18,14 @@ None (no hard deadline).
 6. Admin: manage products and upload images.
 
 ## Acceptance criteria
-- [ ] `docker compose up -d --build` plus the documented setup commands bring up the whole stack from a clean clone.
+- [x] `docker compose up -d --build` plus the documented setup commands bring up the whole stack from a clean clone.
 - [x] 20 concurrent orders on a product with stock 1 produce exactly one order and stock 0.
 - [x] Re-sending an order with the same `Idempotency-Key` returns the same order.
 - [x] An unpaid order is cancelled after 15 minutes and its stock returned; pay and cancel racing leaves exactly one outcome. (Cancelled within about a minute after 15 minutes, stock returned once even when a customer cancel races the scan; `scripts/smoke-payment.sh` races payments against cancels and against expiry with the rows held until all requests wait, and every order ends with exactly one outcome.)
 - [x] Login and order endpoints are rate limited.
-- [ ] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
+- [x] Image upload goes browser → S3 storage (SeaweedFS) with a presigned POST form (an S3 POST policy that also limits type and size), not through PHP.
 - [x] CI green: pint, phpstan, pest, frontend lint / type-check / test / build.
-- [ ] README shows architecture, screenshots and how to run it.
+- [x] README shows architecture, screenshots and how to run it.
 
 ## Out of scope (not doing)
 - Real payments, real email delivery, deployment to the internet.
@@ -44,9 +44,9 @@ None (no hard deadline).
 | — | M6 showcase | OpenAPI docs, seed data, README, tag v0.1.0 |
 
 ## Deliverables
-- [ ] Public repository with README (architecture diagram, screenshots, run instructions)
-- [ ] OpenAPI docs page
-- [ ] Demo seed account
+- [x] Public repository with README (architecture diagram, screenshots, run instructions)
+- [x] OpenAPI docs page (`/docs/api`)
+- [x] Demo seed account (`shoplite:demo`)
 
 ## Open questions
 - Public demo hosting: not planned; TODO if wanted later.

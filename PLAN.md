@@ -30,12 +30,12 @@ Branch `feat/m6-showcase`, cut from main at dce5599 (CI green). New dependency `
 - [x] Clean clone of 68e8114 in a new folder with its own compose project, ports and `.env`; every README command in order exited 0 on the first try (only `-T` added, as there was no terminal). Screenshots taken first, then in the browser: demo customer logs in, orders, pays; Mailpit has the email; demo admin creates a product with an image
 
 ## Verification gate
-- [ ] Pest, phpstan, pint; frontend check:lint / type-check / test / build
-- [ ] `scripts/lint-smoke.sh`, then the four smoke scripts
-- [ ] `scripts/ci-replay.sh 1000:1000` and `1001:1001`
-- [ ] Each guard removed alone makes its named test fail, then restored (sha256 equal)
-- [ ] `harness-review`
-- [ ] BRIEF items ticked only with the evidence recorded here
+- [x] Pest (234), phpstan, pint; frontend check:lint / type-check / test (141) / build: all exit 0, inside both replays below
+- [x] `scripts/lint-smoke.sh`, then the four smoke scripts, on the dev stack at 788c303 (before the review fixes) and inside both replays below: all exit 0
+- [x] `scripts/ci-replay.sh 1000:1000` and `1001:1001` at dbb5d89, the last code commit: both PASS. The run before it, on the same commit, failed in both frontend steps: `npm ci` had exited 0 with one optional native package missing (rolldown's in one, oxlint's in the other), most likely a failed download on a slow connection
+- [x] Each guard removed alone makes its named test fail, then restored (sha256 equal): 9 backend, 7 frontend
+- [x] `harness-review`: PASS in round 3 (at 8b68ffc). It found three real problems (F-027). After it, its suggestion about simultaneous repeat runs was reproduced and fixed (dbb5d89, not reviewed again): 7 of 30 runs failed before, 0 of 66 after
+- [x] BRIEF items ticked only with the evidence recorded here
 
 ## Follow-ups (each its own PR)
 - [ ] Security advisories reported by `composer audit`: `guzzlehttp/guzzle` (high), `league/commonmark` (medium)
