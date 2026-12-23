@@ -80,7 +80,10 @@ watch(search, (value) => {
     if (value.trim() !== queryFromUrl().q) void setQuery({ q: value.trim() || undefined, page: undefined })
   }, SEARCH_DEBOUNCE_MS)
 })
-onBeforeUnmount(() => clearTimeout(debounce))
+onBeforeUnmount(() => {
+  clearTimeout(debounce)
+  latestRequest++ // a late answer must not change the URL of the page the user has moved on to
+})
 
 function changeSort() {
   void setQuery({ sort: sort.value === 'newest' ? undefined : sort.value, page: undefined })

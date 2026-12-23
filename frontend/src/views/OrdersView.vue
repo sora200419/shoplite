@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/api/http'
 import { listOrders } from '@/api/orders'
@@ -44,6 +44,8 @@ async function load() {
 }
 
 watch(() => route.query.page, load, { immediate: true })
+// A late answer must not change the URL of the page the user has moved on to.
+onBeforeUnmount(() => latestRequest++)
 </script>
 
 <template>

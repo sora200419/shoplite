@@ -17,6 +17,7 @@ use App\Support\ProductCatalog;
 use App\Support\ProductImages;
 use Closure;
 use Illuminate\Console\Command;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -28,8 +29,9 @@ use Throwable;
  * Fills a local shop with something to show: 12 products with images, a customer, an admin and
  * three orders (paid, cancelled, waiting for payment). Only for local and test environments.
  *
- * Safe to run again: products are recognised by their fixed image key and the paid and cancelled
- * orders by their fixed Idempotency-Key, so none of them is created twice and no stock is reset.
+ * Safe to run again: the products are created once, together with the admin account, and the paid
+ * and cancelled orders are recognised by their fixed Idempotency-Key, so none of them is created
+ * twice, no stock is reset and an admin's edits stay.
  * Every run gives both accounts a new random password, printed once and stored nowhere else, and
  * makes sure the customer has an unexpired order to pay.
  */
@@ -82,9 +84,8 @@ class SeedDemo extends Command
         }
 
         try {
-            $this->createProducts($images, $catalog);
+            $this->createProductsAndAdmin($images, $catalog);
             $customer = $this->account(self::CUSTOMER_EMAIL, 'Demo Customer', Role::Customer);
-            $this->account(self::ADMIN_EMAIL, 'Demo Admin', Role::Admin);
 
             $this->orderOnce($customer, self::PAID_KEY, 2, function (Order $order) use ($customer, $payment): void {
                 $payment->pay($customer, $order, 'demo-payment');
@@ -102,7 +103,9 @@ class SeedDemo extends Command
 
             return self::FAILURE;
         } catch (Throwable $e) {
-            $this->error('Demo data is incomplete: '.$e::class.': '.strtok($e->getMessage(), "\n"));
+            // A QueryException's message holds the query's values (here a password hash); the driver's does not.
+            $cause = $e instanceof QueryException ? ($e->getPrevious() ?? new RuntimeException('database error')) : $e;
+            $this->error('Demo data is incomplete: '.$e::class.': '.strtok($cause->getMessage(), "\n"));
             $this->line('Fix the cause and run this again; it continues where it stopped.');
 
             return self::FAILURE;
@@ -121,12 +124,17 @@ class SeedDemo extends Command
         return sprintf('products/5e0d0000-0000-4000-8000-%012d.webp', (int) $position + 1);
     }
 
-    private function createProducts(ProductImages $images, ProductCatalog $catalog): void
+    /**
+     * The products and the admin account are created in one transaction, so the account shows that
+     * all products were created, whatever an admin has edited or deleted since. (Registering its
+     * address gives a customer, not an admin.) Of two first runs at the same time, one fails on the
+     * account's unique email and rolls its products back.
+     */
+    private function createProductsAndAdmin(ProductImages $images, ProductCatalog $catalog): void
     {
-        $created = 0;
-        foreach (self::PRODUCTS as $file => $data) {
+        foreach (array_keys(self::PRODUCTS) as $file) {
             $key = self::imageKey($file);
-            // Also when the product exists: the storage volume may have been emptied since.
+            // On every run: the storage volume may have been emptied since.
             if (! Storage::disk('s3')->fileExists($key)) {
                 $bytes = file_get_contents(database_path("seeders/images/{$file}.webp"));
                 if ($bytes === false) {
@@ -134,25 +142,31 @@ class SeedDemo extends Command
                 }
                 Storage::disk('s3')->put($key, $bytes, ['ContentType' => 'image/webp']);
             }
-
-            // Deleted ones count too: a demo product an admin deleted stays deleted.
-            if (Product::withTrashed()->where('image_key', $key)->exists()) {
-                continue;
-            }
-
-            $images->checkUploaded($key);
-            $product = new Product;
-            $product->fill(['name' => $data['name'], 'description' => $data['description'], 'price_cents' => $data['price_cents']]);
-            $product->stock = $data['stock'];
-            $product->image_key = $key;
-            $product->save();
-            $created++;
         }
 
-        if ($created > 0) {
+        $new = User::query()->where('email', self::ADMIN_EMAIL)->where('role', Role::Admin)->doesntExist();
+        if ($new) {
+            foreach (array_keys(self::PRODUCTS) as $file) {
+                $images->checkUploaded(self::imageKey($file));
+            }
+        }
+
+        DB::transaction(function () use ($new): void {
+            foreach ($new ? self::PRODUCTS : [] as $file => $data) {
+                $product = new Product;
+                $product->fill(['name' => $data['name'], 'description' => $data['description'], 'price_cents' => $data['price_cents']]);
+                $product->stock = $data['stock'];
+                $product->image_key = self::imageKey($file);
+                $product->save();
+            }
+            $this->account(self::ADMIN_EMAIL, 'Demo Admin', Role::Admin);
+        });
+
+        if ($new) {
             $catalog->changed();
         }
-        $this->line("Products: {$created} created, ".(count(self::PRODUCTS) - $created).' already there.');
+        $count = count(self::PRODUCTS);
+        $this->line('Products: '.($new ? "{$count} created, 0" : "0 created, {$count}").' already there.');
     }
 
     /** Creates the account, or gives an existing one a new password; prints it once. */
@@ -245,7 +259,7 @@ class SeedDemo extends Command
             ->limit($count)
             ->get();
         if ($products->isEmpty()) {
-            throw new RuntimeException('Every demo product is sold out or deleted, so no demo order can be placed. Add stock on the admin page.');
+            throw new RuntimeException('Every demo product is sold out, deleted or has another image, so no demo order can be placed. Add stock on the admin page.');
         }
 
         foreach ($products as $product) {

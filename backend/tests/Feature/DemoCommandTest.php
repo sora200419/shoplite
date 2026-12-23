@@ -200,6 +200,49 @@ it('rolls an order back completely when it fails half-way, and a later run compl
     expect(Order::count())->toBe(3)->and(demoCart())->toBe($cart)->and(Product::count())->toBe(13);
 });
 
+it('never creates a demo product again after an admin edited it, its image included', function (bool $replace) {
+    runDemo();
+    $mug = Product::where('name', 'Stoneware Mug')->sole();
+    $newKey = null;
+    if ($replace) {
+        $newKey = 'products/11111111-1111-4111-8111-111111111111.webp';
+        Storage::disk('s3')->put($newKey, (string) file_get_contents(database_path('seeders/images/lamp.webp')));
+    }
+    signIn(User::where('email', SeedDemo::ADMIN_EMAIL)->sole());
+    $this->patchJson("/api/admin/products/{$mug->id}", ['name' => 'Renamed Mug', 'image_key' => $newKey])->assertOk();
+
+    expect(runDemo())->toContain('Products: 0 created, 12 already there.');
+
+    expect(Product::withTrashed()->count())->toBe(12)
+        ->and($mug->refresh()->name)->toBe('Renamed Mug')
+        ->and($mug->image_key)->toBe($newKey);
+})->with(['image removed' => false, 'image replaced' => true]);
+
+it('creates the products even if someone registered the demo addresses first', function () {
+    User::factory()->create(['email' => SeedDemo::CUSTOMER_EMAIL]);
+    User::factory()->create(['email' => SeedDemo::ADMIN_EMAIL]);
+
+    runDemo();
+
+    expect(Product::count())->toBe(12)
+        ->and(User::where('email', SeedDemo::ADMIN_EMAIL)->sole()->role)->toBe(Role::Admin);
+});
+
+it('creates all products or none, and prints no query values when the database refuses', function () {
+    // The admin account is saved last in the products' transaction: a name too long for the column.
+    User::saving(function (User $user): void {
+        $user->name = str_repeat('x', 300);
+    });
+
+    $output = runDemo(exit: 1, hidePasswords: true);
+
+    expect($output)->toContain('Data too long for column')
+        ->not->toContain('insert into')
+        ->not->toContain('$2y$')
+        ->and(Product::count())->toBe(0)
+        ->and(User::count())->toBe(0);
+});
+
 it('leaves a deleted demo product deleted', function () {
     runDemo();
     Product::where('name', 'Quiet Wall Clock')->sole()->delete();

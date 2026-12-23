@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import OrdersView from '../OrdersView.vue'
 import type { Order } from '@/types/api'
 
@@ -65,6 +65,31 @@ describe('OrdersView', () => {
       '/api/orders?page=9',
       '/api/orders?page=2',
     ])
+  })
+
+  it('leaves the URL alone when the answer arrives after the user has moved on', async () => {
+    let release!: (res: Response) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (release = resolve)))
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/orders', component: OrdersView },
+        { path: '/', component: { render: () => h('p', 'home') } },
+      ],
+    })
+    await router.push('/orders?page=9')
+    mount(RouterView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    await router.push('/?q=mug&sort=price_asc')
+    release(
+      new Response(JSON.stringify({ data: [], meta: { page: 9, last_page: 2, total: 3 } }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/?q=mug&sort=price_asc')
   })
 
   it('never asks for a page number the API refuses', async () => {

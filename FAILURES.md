@@ -183,3 +183,17 @@ Mishaps that forced rework, with the rule each one produced. Newest at the botto
 - **Fix**: every copy reworded to "all blocked behind a held product row lock (each order's first locker at the product row, the others at order rows)"; F-022 names the new count and both scripts; `grep -rn INNODB_TRX` has no current-tense hit.
 - **Rule destination**: global ledger "Trace claims to code and fix every copy of a changed fact" (source added). Not automatable by a lint: what a sentence claims about lock order needs reading; the referee caught it.
 - **Recurrences**: recurrence of that global rule (F-021).
+
+### F-027 · 2026-12-23 · Three gaps in the M6 slice that all tests passed over
+- **What happened**: The referee found in `feat/m6-showcase` that (R1) `shoplite:demo` created a demo product again once an admin had changed its image, because products were recognised by `image_key`; (R2) the new "page past the end" redirect in `OrdersView` and `ProductListView` rewrote the URL of the page the user had already moved to when the answer came late; (R3) the command's error line printed a `QueryException`'s first line, which holds the bound values, here a password hash, also with `--hide-passwords`.
+- **Root cause**: wrong assumptions. I took a field the admin page can edit for an identity, treated a request ticket as cancelled by leaving the page, and trusted "class and first line only" to be free of values for every error type.
+- **Fix**: products and the admin account are created in one transaction and the admin account marks them as created; both views invalidate their request on unmount; a `QueryException` prints its driver's message. Five test cases failed before the fix and pass after it (`DemoCommandTest`, `OrdersView.spec.ts`, `ProductListView.spec.ts`).
+- **Rule destination**: project ledger "Repeatable commands recognise rows by something nobody can edit" and "Late answers never navigate"; global ledger "Never rethrow third-party errors that carry request data" (query exceptions added).
+- **Recurrences**: none.
+
+### F-028 · 2026-12-23 · The API docs page was blank although its tests passed
+- **What happened**: `/docs/api` returned 200 with the right tags, and `ApiDocsTest` passed, but the page was blank in a browser: I had added `defer` to the viewer's script, so the inline script set the document on an element that was not defined yet.
+- **Root cause**: not verified. The tests read the HTML; nothing had run the page's script until I opened it.
+- **Fix**: `defer` removed, with a comment in `api-docs.blade.php` and an assertion in `ApiDocsTest`; the page was opened in a browser and "Place an order" read there.
+- **Rule destination**: project ledger "Open script-rendered pages in a browser".
+- **Recurrences**: none.

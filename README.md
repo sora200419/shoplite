@@ -31,6 +31,8 @@ flowchart LR
     end
 
     browser -->|SPA, /api, /sanctum| frontend
+    browser -.->|API docs, Horizon| nginx
+    browser -.->|reads caught emails| mailpit
     frontend -->|proxies API calls| nginx
     nginx -->|FastCGI| app
     app --> mysql
