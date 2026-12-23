@@ -30,7 +30,7 @@ use Throwable;
  * Fills a local shop with something to show: 12 products with images, a customer, an admin and
  * three orders (paid, cancelled, waiting for payment). Only for local and test environments.
  *
- * Safe to run again: the products are created once, together with the admin account, and the paid
+ * Safe to run again: the products are created once, together with the accounts, and the paid
  * and cancelled orders are recognised by their fixed Idempotency-Key, so none of them is created
  * twice, no stock is reset and an admin's edits stay.
  * Every run gives both accounts a new random password, printed once and stored nowhere else, and
@@ -85,8 +85,7 @@ class SeedDemo extends Command
         }
 
         try {
-            $this->createProductsAndAdmin($images, $catalog);
-            $customer = $this->account(self::CUSTOMER_EMAIL, 'Demo Customer', Role::Customer);
+            $customer = $this->createProductsAndAccounts($images, $catalog);
 
             $this->orderOnce($customer, self::PAID_KEY, 2, function (Order $order) use ($customer, $payment): void {
                 $payment->pay($customer, $order, 'demo-payment');
@@ -126,12 +125,14 @@ class SeedDemo extends Command
     }
 
     /**
-     * The products and the admin account are created in one transaction, so the account shows that
-     * all products were created, whatever an admin has edited or deleted since. (Registering its
+     * The products and both accounts are created in one transaction, so the admin shows that all
+     * products were created, whatever an admin has edited or deleted since. (Registering its
      * address gives a customer, not an admin.) The account's row is locked before its role is read,
      * so a second run at the same time waits, then finds an admin and creates no products.
+     *
+     * @return User the customer
      */
-    private function createProductsAndAdmin(ProductImages $images, ProductCatalog $catalog): void
+    private function createProductsAndAccounts(ProductImages $images, ProductCatalog $catalog): User
     {
         foreach (array_keys(self::PRODUCTS) as $file) {
             $key = self::imageKey($file);
@@ -149,7 +150,7 @@ class SeedDemo extends Command
             $images->checkUploaded(self::imageKey($file));
         }
 
-        $new = DB::transaction(function (): bool {
+        [$customer, $new] = DB::transaction(function (): array {
             // The row must exist to be locked. Until the end it is an ordinary customer's.
             User::query()->insertOrIgnore([
                 'name' => 'Demo Admin',
@@ -169,15 +170,18 @@ class SeedDemo extends Command
                 $product->image_key = self::imageKey($file);
                 $product->save();
             }
+            $customer = $this->account(self::CUSTOMER_EMAIL, 'Demo Customer', Role::Customer);
             $this->account(self::ADMIN_EMAIL, 'Demo Admin', Role::Admin);
 
-            return $new;
+            return [$customer, $new];
         }, 3);
 
         if ($new) {
             $catalog->changed();
         }
         $this->line('Products: '.($new ? count(self::PRODUCTS).' created.' : 'created on an earlier run.'));
+
+        return $customer;
     }
 
     /** Creates the account, or gives an existing one a new password; prints it once. */
