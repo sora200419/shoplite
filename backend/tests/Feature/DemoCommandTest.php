@@ -9,8 +9,10 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\OrderPayment;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
@@ -211,7 +213,7 @@ it('never creates a demo product again after an admin edited it, its image inclu
     signIn(User::where('email', SeedDemo::ADMIN_EMAIL)->sole());
     $this->patchJson("/api/admin/products/{$mug->id}", ['name' => 'Renamed Mug', 'image_key' => $newKey])->assertOk();
 
-    expect(runDemo())->toContain('Products: 0 created, 12 already there.');
+    expect(runDemo())->toContain('Products: created on an earlier run.');
 
     expect(Product::withTrashed()->count())->toBe(12)
         ->and($mug->refresh()->name)->toBe('Renamed Mug')
@@ -227,6 +229,24 @@ it('creates the products even if someone registered the demo addresses first', f
     expect(Product::count())->toBe(12)
         ->and(User::where('email', SeedDemo::ADMIN_EMAIL)->sole()->role)->toBe(Role::Admin);
 });
+
+it('creates the products once when another first run finishes just before its transaction', function (bool $registered) {
+    if ($registered) {
+        User::factory()->create(['email' => SeedDemo::ADMIN_EMAIL]);
+    }
+    // The first transaction this run opens is the products' one; a whole other run comes first.
+    $other = null;
+    Event::listen(TransactionBeginning::class, function () use (&$other): void {
+        if ($other === null) {
+            $other = -1;
+            $other = Artisan::call('shoplite:demo', ['--hide-passwords' => true]);
+        }
+    });
+
+    runDemo();
+
+    expect($other)->toBe(0)->and(Product::count())->toBe(12)->and(Order::count())->toBe(3);
+})->with(['new address' => false, 'address registered before' => true]);
 
 it('creates all products or none, and prints no query values when the database refuses', function () {
     // The admin account is saved last in the products' transaction: a name too long for the column.

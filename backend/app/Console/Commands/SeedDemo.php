@@ -19,6 +19,7 @@ use Closure;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use League\Flysystem\FilesystemException;
@@ -103,7 +104,7 @@ class SeedDemo extends Command
 
             return self::FAILURE;
         } catch (Throwable $e) {
-            // A QueryException's message holds the query's values (here a password hash); the driver's does not.
+            // A QueryException's message holds all the query's values (here a password hash); the driver's names at most a duplicate one.
             $cause = $e instanceof QueryException ? ($e->getPrevious() ?? new RuntimeException('database error')) : $e;
             $this->error('Demo data is incomplete: '.$e::class.': '.strtok($cause->getMessage(), "\n"));
             $this->line('Fix the cause and run this again; it continues where it stopped.');
@@ -127,8 +128,8 @@ class SeedDemo extends Command
     /**
      * The products and the admin account are created in one transaction, so the account shows that
      * all products were created, whatever an admin has edited or deleted since. (Registering its
-     * address gives a customer, not an admin.) Of two first runs at the same time, one fails on the
-     * account's unique email and rolls its products back.
+     * address gives a customer, not an admin.) The account's row is locked before its role is read,
+     * so a second run at the same time waits, then finds an admin and creates no products.
      */
     private function createProductsAndAdmin(ProductImages $images, ProductCatalog $catalog): void
     {
@@ -144,14 +145,23 @@ class SeedDemo extends Command
             }
         }
 
-        $new = User::query()->where('email', self::ADMIN_EMAIL)->where('role', Role::Admin)->doesntExist();
-        if ($new) {
-            foreach (array_keys(self::PRODUCTS) as $file) {
-                $images->checkUploaded(self::imageKey($file));
-            }
+        foreach (array_keys(self::PRODUCTS) as $file) {
+            $images->checkUploaded(self::imageKey($file));
         }
 
-        DB::transaction(function () use ($new): void {
+        $new = DB::transaction(function (): bool {
+            // The row must exist to be locked. Until the end it is an ordinary customer's.
+            User::query()->insertOrIgnore([
+                'name' => 'Demo Admin',
+                'email' => self::ADMIN_EMAIL,
+                'password' => Hash::make(Str::random(40)),
+                'role' => Role::Customer->value,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $admin = User::query()->where('email', self::ADMIN_EMAIL)->lockForUpdate()->sole();
+            $new = $admin->role !== Role::Admin;
+
             foreach ($new ? self::PRODUCTS : [] as $file => $data) {
                 $product = new Product;
                 $product->fill(['name' => $data['name'], 'description' => $data['description'], 'price_cents' => $data['price_cents']]);
@@ -160,13 +170,14 @@ class SeedDemo extends Command
                 $product->save();
             }
             $this->account(self::ADMIN_EMAIL, 'Demo Admin', Role::Admin);
-        });
+
+            return $new;
+        }, 3);
 
         if ($new) {
             $catalog->changed();
         }
-        $count = count(self::PRODUCTS);
-        $this->line('Products: '.($new ? "{$count} created, 0" : "0 created, {$count}").' already there.');
+        $this->line('Products: '.($new ? count(self::PRODUCTS).' created.' : 'created on an earlier run.'));
     }
 
     /** Creates the account, or gives an existing one a new password; prints it once. */
