@@ -20,10 +20,14 @@ Branch `feat/m6-showcase`, cut from main at dce5599 (CI green). New dependency `
 - [x] Every page walked at desktop width and 375 px: 35 pages and states (loading, empty, error, unknown outcome, long names) at 1280 and 375 px, measured in the browser: no horizontal scroll, every enabled text at least 5.6:1. Also found and fixed: product names without spaces pushed the product page and the admin list to 560 and 458 px
 
 ## Phase 4: README, CI, evidence
-- [ ] README: architecture diagram, screenshots, designs worth reading, `shoplite:demo` in the setup
-- [ ] `ci.yml` and `scripts/ci-replay.sh`: `shoplite:demo --hide-passwords` twice, `/docs/api.json` through Nginx
-- [ ] Image upload watched in a real browser: the file goes only to the S3 port
-- [ ] Clean clone in a new folder, README followed line by line, screenshots taken there
+- [x] README: architecture diagram, screenshots, designs worth reading, `shoplite:demo` in the setup
+- [x] `ci.yml` and `scripts/ci-replay.sh`: `shoplite:demo --hide-passwords` twice, `/docs/api.json` through Nginx
+- [x] Image upload watched in a real browser (Edge, in the clean clone, SPA on 25173, S3 on 28333). A 5608-byte WebP; every request with a body from opening the admin page to the saved product:
+  - `POST :25173/api/admin/uploads` → 201, JSON, 41 bytes (`content_type`, `size`)
+  - `POST :28333/shoplite` → 204, multipart, 7222 bytes: the only request with the file
+  - `POST :25173/api/admin/products` → 201, JSON, 136 bytes, with `image_key`
+  - the shop then showed the image from `:28333`
+- [x] Clean clone of 68e8114 in a new folder with its own compose project, ports and `.env`; every README command in order exited 0 on the first try (only `-T` added, as there was no terminal). Screenshots taken first, then in the browser: demo customer logs in, orders, pays; Mailpit has the email; demo admin creates a product with an image
 
 ## Verification gate
 - [ ] Pest, phpstan, pint; frontend check:lint / type-check / test / build
