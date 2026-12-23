@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/api/http'
 import { getProduct } from '@/api/products'
 import { formatPrice } from '@/lib/money'
+import { usePageTitle } from '@/lib/pageTitle'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import type { Product } from '@/types/api'
@@ -83,28 +84,33 @@ async function load() {
 }
 
 watch(() => route.params.id, load, { immediate: true })
+
+usePageTitle(() => {
+  if (state.value === 'missing') return 'Product not found'
+  return state.value === 'ready' ? product.value?.name : undefined
+})
 </script>
 
 <template>
   <section>
-    <RouterLink to="/" class="text-sm underline">← All products</RouterLink>
+    <RouterLink to="/" class="link text-sm">← All products</RouterLink>
 
     <div v-if="state === 'loading'" class="mt-6 grid animate-pulse gap-6 md:grid-cols-2" aria-busy="true" data-test="skeleton">
-      <div class="aspect-square rounded bg-gray-200" />
+      <div class="aspect-square rounded-control bg-line" />
       <div>
-        <div class="h-6 w-2/3 rounded bg-gray-200" />
-        <div class="mt-3 h-5 w-1/4 rounded bg-gray-200" />
+        <div class="h-6 w-2/3 rounded-control bg-line" />
+        <div class="mt-3 h-5 w-1/4 rounded-control bg-line" />
       </div>
     </div>
 
     <div v-else-if="state === 'missing'" class="mt-6" data-test="not-found">
-      <h1 class="text-2xl font-bold">Product not found</h1>
-      <p class="mt-2 text-gray-600">It may have been removed. Browse the other products instead.</p>
+      <h1 class="page-title">Product not found</h1>
+      <p class="mt-2 text-ink-soft">It may have been removed. Browse the other products instead.</p>
     </div>
 
-    <div v-else-if="state === 'error'" role="alert" class="mt-6 rounded border border-red-200 bg-red-50 p-4" data-test="error">
-      <p class="text-red-800">{{ error }}</p>
-      <button type="button" class="mt-3 rounded bg-gray-900 px-3 py-1 text-white" @click="load">Try again</button>
+    <div v-else-if="state === 'error'" role="alert" class="mt-6 notice notice-danger" data-test="error">
+      <p>{{ error }}</p>
+      <button type="button" class="btn btn-primary btn-sm mt-3" @click="load">Try again</button>
     </div>
 
     <article v-else-if="product" class="mt-6 grid gap-6 md:grid-cols-2">
@@ -112,16 +118,16 @@ watch(() => route.params.id, load, { immediate: true })
         v-if="product.image_url"
         :src="product.image_url"
         :alt="product.name"
-        class="aspect-square w-full rounded object-cover"
+        class="card aspect-square w-full object-cover"
       />
-      <div v-else class="flex aspect-square items-center justify-center rounded bg-gray-100 text-gray-500">No image</div>
+      <div v-else class="flex aspect-square items-center justify-center rounded-card bg-muted text-ink-soft">No image</div>
       <div>
-        <h1 class="text-2xl font-bold" data-test="name">{{ product.name }}</h1>
-        <p class="mt-2 text-xl">{{ formatPrice(product.price_cents) }}</p>
-        <p class="mt-2 text-sm" :class="product.stock > 0 ? 'text-gray-600' : 'text-red-700'" data-test="stock">
+        <h1 class="page-title wrap-anywhere" data-test="name">{{ product.name }}</h1>
+        <p class="mt-2 text-xl font-medium">{{ formatPrice(product.price_cents) }}</p>
+        <p class="mt-2 text-sm" :class="product.stock > 0 ? 'text-ink-soft' : 'text-danger'" data-test="stock">
           {{ product.stock > 0 ? `${product.stock} in stock` : 'Out of stock' }}
         </p>
-        <p v-if="product.description" class="mt-4 whitespace-pre-line text-gray-800">{{ product.description }}</p>
+        <p v-if="product.description" class="mt-4 whitespace-pre-line wrap-anywhere">{{ product.description }}</p>
         <form v-if="product.stock > 0" class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="addToCart">
           <label class="text-sm">
             Quantity
@@ -131,23 +137,23 @@ watch(() => route.params.id, load, { immediate: true })
               min="1"
               :max="Math.min(99, product.stock)"
               required
-              class="mt-1 block w-20 rounded border border-gray-300 px-2 py-1"
+              class="field mt-1 block w-20"
               data-test="add-quantity"
             />
           </label>
           <button
             type="submit"
-            class="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-50"
+            class="btn btn-primary"
             :disabled="adding"
             data-test="add-to-cart"
           >
             {{ adding ? 'Adding…' : 'Add to cart' }}
           </button>
         </form>
-        <p v-if="addMessage" class="mt-2 text-sm text-green-800" role="status" data-test="added">
-          {{ addMessage }} <RouterLink to="/cart" class="underline">View cart</RouterLink>
+        <p v-if="addMessage" class="mt-2 text-sm text-success" role="status" data-test="added">
+          {{ addMessage }} <RouterLink to="/cart" class="link">View cart</RouterLink>
         </p>
-        <p v-if="addError" class="mt-2 text-sm text-red-700" role="alert" data-test="add-error">{{ addError }}</p>
+        <p v-if="addError" class="mt-2 text-sm text-danger" role="alert" data-test="add-error">{{ addError }}</p>
       </div>
     </article>
   </section>

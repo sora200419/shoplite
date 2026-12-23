@@ -83,6 +83,12 @@ afterEach(() => {
 })
 
 describe('OrderDetailView', () => {
+  it('puts the order number in the page title', async () => {
+    stubApi({ 'GET /api/orders/5': [() => json(200, { data: order({ status: 'paid' }) })] })
+    await mountOrder()
+    expect(document.title).toBe('Order #5 · ShopLite')
+  })
+
   it("counts down from the server's seconds_left, then says the order is being cancelled", async () => {
     vi.useFakeTimers({
       now: new Date('2026-03-02T10:13:55Z'),

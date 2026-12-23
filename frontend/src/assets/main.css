@@ -1,1 +1,105 @@
 @import 'tailwindcss';
+
+/* The design tokens; docs/DESIGN.md says what each is for. Light only. */
+@theme {
+  --color-canvas: #f7f4ef;
+  --color-surface: #ffffff;
+  --color-muted: #eee9e1;
+  --color-line: #ddd6ca;
+  --color-field: #857d71;
+
+  --color-ink: #211e1a;
+  --color-ink-soft: #5c564d;
+
+  --color-primary: #0f5c58;
+  --color-primary-strong: #0a4441;
+
+  --color-danger: #b3261e;
+  --color-danger-soft: #fbeae8;
+  --color-danger-line: #e9b8b3;
+  --color-warning: #744606;
+  --color-warning-soft: #fcf1da;
+  --color-warning-line: #e8cb8c;
+  --color-success: #1d5e37;
+  --color-success-soft: #e3f1e7;
+  --color-success-line: #a9d0b6;
+
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Shared looks. Utilities in a template still win over these. */
+@layer components {
+  .page-title {
+    @apply text-2xl font-bold tracking-tight;
+  }
+
+  .nav-link {
+    @apply font-medium text-ink-soft hover:text-primary aria-[current=page]:text-primary aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8;
+  }
+
+  .link {
+    @apply text-primary underline underline-offset-2 hover:text-primary-strong disabled:opacity-50;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center rounded-control border border-transparent px-4 py-2 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-primary text-white not-disabled:hover:bg-primary-strong;
+  }
+  .btn-secondary {
+    @apply border-field bg-surface text-ink not-disabled:hover:bg-muted;
+  }
+  .btn-sm {
+    @apply px-3 py-1 text-sm;
+  }
+
+  .field {
+    @apply rounded-control border border-field bg-surface px-3 py-2 placeholder:text-ink-soft disabled:opacity-50 aria-invalid:border-danger;
+  }
+  .field-label {
+    @apply block text-sm font-medium;
+  }
+
+  .card {
+    @apply rounded-card border border-line bg-surface;
+  }
+
+  .badge {
+    @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .notice {
+    @apply rounded-card border p-4;
+  }
+  .notice-danger {
+    @apply border-danger-line bg-danger-soft text-danger;
+  }
+  .notice-warning {
+    @apply border-warning-line bg-warning-soft text-warning;
+  }
+  .notice-success {
+    @apply border-success-line bg-success-soft text-success;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
+}

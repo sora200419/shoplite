@@ -7,9 +7,9 @@ const LABELS: Record<OrderStatus, string> = {
 }
 
 const CLASSES: Record<OrderStatus, string> = {
-  pending: 'bg-amber-100 text-amber-900',
-  paid: 'bg-green-100 text-green-900',
-  cancelled: 'bg-gray-100 text-gray-700',
+  pending: 'bg-warning-soft text-warning',
+  paid: 'bg-success-soft text-success',
+  cancelled: 'bg-muted text-ink-soft',
 }
 
 export function statusLabel(status: OrderStatus): string {

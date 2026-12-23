@@ -37,7 +37,7 @@ async function submit() {
 
 <template>
   <section class="mx-auto max-w-sm">
-    <h1 class="text-2xl font-bold">Create an account</h1>
+    <h1 class="page-title">Create an account</h1>
     <form class="mt-6 space-y-4" @submit.prevent="submit">
       <FormField id="name" v-model="form.name" label="Name" autocomplete="name" :errors="fieldErrors.name" />
       <FormField
@@ -64,17 +64,17 @@ async function submit() {
         autocomplete="new-password"
         :errors="fieldErrors.password_confirmation"
       />
-      <p v-if="formError" role="alert" data-test="form-error" class="text-sm text-red-700">{{ formError }}</p>
+      <p v-if="formError" role="alert" data-test="form-error" class="text-sm text-danger">{{ formError }}</p>
       <button
         type="submit"
         :disabled="submitting"
-        class="w-full rounded bg-gray-900 px-4 py-2 font-medium text-white disabled:opacity-50"
+        class="btn btn-primary w-full"
       >
         {{ submitting ? 'Creating account…' : 'Create account' }}
       </button>
     </form>
-    <p class="mt-4 text-sm text-gray-600">
-      Already registered? <RouterLink to="/login" class="underline">Log in</RouterLink>
+    <p class="mt-4 text-sm text-ink-soft">
+      Already registered? <RouterLink to="/login" class="link">Log in</RouterLink>
     </p>
   </section>
 </template>

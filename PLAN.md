@@ -15,9 +15,9 @@ Branch `feat/m6-showcase`, cut from main at dce5599 (CI green). New dependency `
 - [x] Pest `ApiDocsTest`: routes both ways, errors, keys, auth, and real responses compared with the document
 
 ## Phase 3: frontend
-- [ ] Tokens in `main.css`, `docs/DESIGN.md`, one look for navigation, cards, buttons, inputs and status badges
-- [ ] Reproduced, tested, fixed: unknown URL shows a blank page; admin navigation at 375 px; focus after Edit; page number past the last page; same title on every page
-- [ ] Every page walked at desktop width and 375 px
+- [x] Tokens in `main.css`, `docs/DESIGN.md`, one look for navigation, cards, buttons, inputs and status badges
+- [x] Reproduced, tested, fixed: unknown URL shows a blank page; admin navigation at 375 px; focus after Edit; page number past the last page; same title on every page
+- [x] Every page walked at desktop width and 375 px: 35 pages and states (loading, empty, error, unknown outcome, long names) at 1280 and 375 px, measured in the browser: no horizontal scroll, every enabled text at least 5.6:1. Also found and fixed: product names without spaces pushed the product page and the admin list to 560 and 458 px
 
 ## Phase 4: README, CI, evidence
 - [ ] README: architecture diagram, screenshots, designs worth reading, `shoplite:demo` in the setup
