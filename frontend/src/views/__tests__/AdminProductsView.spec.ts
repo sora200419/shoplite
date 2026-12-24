@@ -185,6 +185,61 @@ describe('AdminProductsView', () => {
     expect(wrapper.get('[data-test="row-stock"]').text()).toBe('2')
   })
 
+  it('Edit moves to the form: its heading into view and the focus into the name', async () => {
+    stubApi({ 'GET /api/products': () => listOf([lamp]) })
+    const scrolled: Element[] = []
+    // jsdom has no layout and therefore no scrollIntoView.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    const wrapper = mount(AdminProductsView, { attachTo: document.body })
+    await flushPromises()
+
+    await wrapper.get('[data-test="edit-7"]').trigger('click')
+    await flushPromises()
+
+    const name = wrapper.get<HTMLInputElement>('#name').element
+    expect(document.activeElement).toBe(name)
+    expect(name.value).toBe('Desk lamp')
+    expect(scrolled).toEqual([wrapper.get('[data-test="product-form"]').element])
+
+    // Cancel removes itself, so the focus goes back to where editing started.
+    await wrapper.get('[data-test="cancel-edit"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-test="edit-7"]').element)
+    wrapper.unmount()
+  })
+
+  it('shows the page before after the last product of the last page is deleted', async () => {
+    vi.stubGlobal('confirm', () => true)
+    let deleted = false
+    const answer = (products: Product[], page: number, last_page: number) =>
+      json(200, { data: products, meta: { page, last_page, total: deleted ? 12 : 13 } })
+    const fetchMock = stubApi({
+      'GET /api/products': () => answer([{ ...lamp, id: 1, name: 'Mug' }], 1, deleted ? 1 : 2),
+      'GET /api/products?page=2': () => answer(deleted ? [] : [lamp], 2, deleted ? 1 : 2),
+      'DELETE /api/admin/products/7': () => {
+        deleted = true
+        return new Response(null, { status: 204 })
+      },
+    })
+    const wrapper = mount(AdminProductsView)
+    await flushPromises()
+    await wrapper.get('[data-test="next"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="rows"]').text()).toContain('Desk lamp')
+
+    await wrapper.get('[data-test="delete-7"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="rows"]').text()).toContain('Mug')
+    expect(requests(fetchMock).slice(-2)).toEqual([
+      'GET /api/products?page=2',
+      'GET /api/products',
+    ])
+  })
+
   it.each([
     ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
     ['a lost connection', () => Promise.reject(new TypeError('Failed to fetch'))],

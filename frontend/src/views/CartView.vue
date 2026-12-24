@@ -160,21 +160,21 @@ async function submit() {
 
 <template>
   <section>
-    <h1 class="text-2xl font-bold">Your cart</h1>
+    <h1 class="page-title">Your cart</h1>
 
     <div
       v-if="unknown"
       role="alert"
-      class="mt-4 rounded border border-amber-300 bg-amber-50 p-4"
+      class="mt-4 notice notice-warning"
       data-test="order-unknown"
     >
-      <p class="text-amber-900">
+      <p>
         We could not confirm your order: it may or may not have been placed. Check again to find
         out. This never places a second order.
       </p>
       <button
         type="button"
-        class="mt-3 rounded bg-gray-900 px-3 py-1 text-white disabled:opacity-50"
+        class="btn btn-primary btn-sm mt-3"
         :disabled="placing"
         data-test="check-again"
         @click="submit"
@@ -184,55 +184,55 @@ async function submit() {
     </div>
 
     <!-- Above the cart states: a refusal can leave the cart empty (CART_EMPTY after another tab ordered). -->
-    <p v-if="orderError" role="alert" class="mt-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800" data-test="order-error">
+    <p v-if="orderError" role="alert" class="mt-4 notice notice-danger text-sm" data-test="order-error">
       {{ orderError }}
     </p>
 
     <div v-if="loading" class="mt-6 animate-pulse space-y-3" aria-busy="true" data-test="skeleton">
-      <div class="h-16 rounded bg-gray-200" />
-      <div class="h-16 rounded bg-gray-200" />
+      <div class="h-16 rounded-control bg-line" />
+      <div class="h-16 rounded-control bg-line" />
     </div>
 
     <div
       v-else-if="cartStore.loadError && !cartStore.cart"
       role="alert"
-      class="mt-6 rounded border border-red-200 bg-red-50 p-4"
+      class="mt-6 notice notice-danger"
       data-test="load-error"
     >
-      <p class="text-red-800">{{ cartStore.loadError }}</p>
-      <button type="button" class="mt-3 rounded bg-gray-900 px-3 py-1 text-white" @click="cartStore.load">
+      <p>{{ cartStore.loadError }}</p>
+      <button type="button" class="btn btn-primary btn-sm mt-3" @click="cartStore.load">
         Try again
       </button>
     </div>
 
     <div v-else-if="lines.length === 0" class="mt-6" data-test="empty">
-      <p class="text-gray-600">Your cart is empty.</p>
-      <RouterLink to="/" class="mt-2 inline-block underline">Browse products</RouterLink>
+      <p class="text-ink-soft">Your cart is empty.</p>
+      <RouterLink to="/" class="link mt-2 inline-block">Browse products</RouterLink>
     </div>
 
     <template v-else>
-      <ul class="mt-6 divide-y divide-gray-200 border-y border-gray-200">
+      <ul class="card mt-6 divide-y divide-line overflow-hidden">
         <li
           v-for="line in lines"
           :key="line.product_id"
-          class="flex flex-col gap-3 py-4 sm:flex-row sm:items-center"
-          :class="{ 'bg-red-50': !line.available || lineErrors[line.product_id] }"
+          class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"
+          :class="{ 'bg-danger-soft': !line.available || lineErrors[line.product_id] }"
           :data-test="`line-${line.product_id}`"
         >
           <div class="min-w-0 flex-1">
             <RouterLink
               v-if="line.available"
               :to="{ name: 'product', params: { id: line.product_id } }"
-              class="font-medium underline"
+              class="link font-medium wrap-anywhere"
             >
               {{ line.name }}
             </RouterLink>
-            <span v-else class="font-medium text-gray-500 line-through">{{ line.name }}</span>
-            <p class="text-sm text-gray-600">{{ formatPrice(line.unit_price_cents) }} each</p>
-            <p v-if="!line.available" class="text-sm text-red-700" data-test="unavailable">
+            <span v-else class="font-medium text-ink-soft line-through wrap-anywhere">{{ line.name }}</span>
+            <p class="text-sm text-ink-soft">{{ formatPrice(line.unit_price_cents) }} each</p>
+            <p v-if="!line.available" class="text-sm text-danger" data-test="unavailable">
               No longer sold. Remove it to place your order.
             </p>
-            <p v-if="lineErrors[line.product_id]" class="text-sm text-red-700" data-test="line-error">
+            <p v-if="lineErrors[line.product_id]" class="text-sm text-danger" data-test="line-error">
               {{ lineErrors[line.product_id] }}
             </p>
           </div>
@@ -245,14 +245,14 @@ async function submit() {
               max="99"
               :value="line.quantity"
               :disabled="!line.available || busyLine === line.product_id"
-              class="w-20 rounded border border-gray-300 px-2 py-1"
+              class="field w-20"
               data-test="quantity"
               @change="changeQuantity(line.product_id, $event)"
             />
             <span class="w-24 text-right font-medium">{{ formatPrice(line.line_total_cents) }}</span>
             <button
               type="button"
-              class="text-sm underline disabled:opacity-50"
+              class="link text-sm"
               :disabled="busyLine === line.product_id"
               data-test="remove"
               @click="remove(line.product_id)"
@@ -270,7 +270,7 @@ async function submit() {
         <button
           v-if="!unknown"
           type="button"
-          class="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-50"
+          class="btn btn-primary"
           :disabled="!canOrder"
           data-test="place-order"
           @click="submit"

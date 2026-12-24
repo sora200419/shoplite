@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import FormField from '@/components/FormField.vue'
 import { ApiError, uploadToStorage } from '@/api/http'
 import {
@@ -31,6 +31,12 @@ async function loadList() {
   try {
     const result = await listProducts({ page: page.value })
     if (ticket !== latestList) return
+    if (result.meta.page > result.meta.last_page) {
+      // The last product of the last page was deleted: show the page that is last now.
+      page.value = result.meta.last_page
+      await loadList()
+      return
+    }
     list.value = result
     listState.value = 'ready'
   } catch (err) {
@@ -53,6 +59,8 @@ const form = reactive({ name: '', description: '', price: '', stock: '0' })
 const file = ref<File | null>(null)
 const removeImage = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+const formElement = ref<HTMLFormElement | null>(null)
+const nameField = ref<InstanceType<typeof FormField> | null>(null)
 const step = ref<'idle' | 'uploading' | 'saving'>('idle')
 const fieldErrors = ref<FieldErrors>({})
 const formError = ref('')
@@ -68,7 +76,8 @@ function resetForm() {
   formError.value = ''
 }
 
-function edit(product: Product) {
+/** Fills the form and moves there: it is above the list, on a phone far out of sight. */
+async function edit(product: Product) {
   resetForm()
   editing.value = product
   Object.assign(form, {
@@ -78,6 +87,16 @@ function edit(product: Product) {
     stock: String(product.stock),
   })
   notice.value = ''
+  await nextTick()
+  formElement.value?.scrollIntoView({ block: 'start' })
+  nameField.value?.focus()
+}
+
+/** The Cancel button disappears with this, so the focus goes back to the row's Edit button. */
+function cancelEdit() {
+  const id = editing.value?.id
+  resetForm()
+  document.getElementById(`edit-${id}`)?.focus()
 }
 
 function pickFile(event: Event) {
@@ -214,20 +233,25 @@ async function remove(product: Product) {
 
 <template>
   <section>
-    <h1 class="text-2xl font-bold">Manage products</h1>
+    <h1 class="page-title">Manage products</h1>
 
-    <form class="mt-6 space-y-4 rounded border border-gray-200 p-4" data-test="product-form" @submit.prevent="save">
-      <h2 class="text-lg font-semibold">{{ editing ? `Edit “${editing.name}”` : 'New product' }}</h2>
-      <FormField id="name" v-model="form.name" label="Name" :errors="fieldErrors.name" />
+    <form
+      ref="formElement"
+      class="card mt-6 space-y-4 p-4"
+      data-test="product-form"
+      @submit.prevent="save"
+    >
+      <h2 class="text-lg font-semibold wrap-anywhere">{{ editing ? `Edit “${editing.name}”` : 'New product' }}</h2>
+      <FormField id="name" ref="nameField" v-model="form.name" label="Name" :errors="fieldErrors.name" />
       <div>
-        <label for="description" class="block text-sm font-medium text-gray-700">Description (optional)</label>
+        <label for="description" class="field-label">Description (optional)</label>
         <textarea
           id="description"
           v-model="form.description"
           rows="3"
-          class="mt-1 block w-full rounded border border-gray-300 px-3 py-2 focus:border-gray-900 focus:ring-1 focus:ring-gray-900 focus:outline-none"
+          class="field mt-1 block w-full"
         />
-        <p v-if="fieldErrors.description?.length" class="mt-1 text-sm text-red-700">
+        <p v-if="fieldErrors.description?.length" class="mt-1 text-sm text-danger">
           {{ fieldErrors.description.join(' ') }}
         </p>
       </div>
@@ -242,60 +266,67 @@ async function remove(product: Product) {
         />
       </div>
       <div>
-        <label for="image" class="block text-sm font-medium text-gray-700">Image (JPEG, PNG or WebP, up to 2 MB)</label>
+        <label for="image" class="field-label">Image (JPEG, PNG or WebP, up to 2 MB)</label>
         <input
           id="image"
           ref="fileInput"
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          class="mt-1 block w-full text-sm"
+          class="mt-1 block w-full text-sm file:mr-3 file:rounded-control file:border file:border-solid file:border-field file:bg-surface file:px-3 file:py-1 file:font-medium"
           data-test="image"
           @change="pickFile"
         />
         <label v-if="editing?.image_url && !file" class="mt-2 flex items-center gap-2 text-sm">
           <input v-model="removeImage" type="checkbox" /> Remove the current image
         </label>
-        <p v-if="fieldErrors.image_key?.length" class="mt-1 text-sm text-red-700" data-test="image-error">
+        <p v-if="fieldErrors.image_key?.length" class="mt-1 text-sm text-danger" data-test="image-error">
           {{ fieldErrors.image_key.join(' ') }}
         </p>
       </div>
 
-      <p v-if="formError" role="alert" class="text-sm text-red-700" data-test="form-error">{{ formError }}</p>
-      <p v-if="notice" role="status" class="text-sm text-green-800" data-test="notice">{{ notice }}</p>
+      <p v-if="formError" role="alert" class="text-sm text-danger" data-test="form-error">{{ formError }}</p>
+      <p v-if="notice" role="status" class="text-sm text-success wrap-anywhere" data-test="notice">{{ notice }}</p>
 
       <div class="flex gap-3">
         <button
           type="submit"
           :disabled="step !== 'idle'"
-          class="rounded bg-gray-900 px-4 py-2 font-medium text-white disabled:opacity-50"
+          class="btn btn-primary"
           data-test="save"
         >
           {{ step === 'uploading' ? 'Uploading image…' : step === 'saving' ? 'Saving…' : editing ? 'Save changes' : 'Create product' }}
         </button>
-        <button v-if="editing" type="button" class="underline" :disabled="step !== 'idle'" @click="resetForm">
+        <button
+          v-if="editing"
+          type="button"
+          class="btn btn-secondary"
+          :disabled="step !== 'idle'"
+          data-test="cancel-edit"
+          @click="cancelEdit"
+        >
           Cancel
         </button>
       </div>
     </form>
 
     <div v-if="listState === 'loading'" class="mt-6 animate-pulse space-y-2" aria-busy="true" data-test="skeleton">
-      <div v-for="n in 4" :key="n" class="h-12 rounded bg-gray-200" />
+      <div v-for="n in 4" :key="n" class="h-12 rounded-control bg-line" />
     </div>
-    <div v-else-if="listState === 'error'" role="alert" class="mt-6 rounded border border-red-200 bg-red-50 p-4">
-      <p class="text-red-800">{{ listError }}</p>
-      <button type="button" class="mt-3 rounded bg-gray-900 px-3 py-1 text-white" @click="loadList">Try again</button>
+    <div v-else-if="listState === 'error'" role="alert" class="mt-6 notice notice-danger">
+      <p>{{ listError }}</p>
+      <button type="button" class="btn btn-primary btn-sm mt-3" @click="loadList">Try again</button>
     </div>
-    <p v-else-if="list && list.data.length === 0" class="mt-6 text-gray-600" data-test="empty">
+    <p v-else-if="list && list.meta.total === 0" class="mt-6 text-ink-soft" data-test="empty">
       No products yet. Create the first one above.
     </p>
     <template v-else-if="list">
-      <ul class="mt-6 divide-y divide-gray-200 border-y border-gray-200" data-test="rows">
-        <li v-for="product in list.data" :key="product.id" class="flex flex-wrap items-center gap-3 py-3">
-          <img v-if="product.image_url" :src="product.image_url" alt="" class="h-12 w-12 rounded object-cover" />
-          <div v-else class="h-12 w-12 rounded bg-gray-100" />
+      <ul class="card mt-6 divide-y divide-line" data-test="rows">
+        <li v-for="product in list.data" :key="product.id" class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <img v-if="product.image_url" :src="product.image_url" alt="" class="h-12 w-12 rounded-control object-cover" />
+          <div v-else class="h-12 w-12 rounded-control bg-muted" />
           <div class="min-w-40 flex-1">
-            <p class="font-medium">{{ product.name }}</p>
-            <p class="text-sm text-gray-600">
+            <p class="font-medium wrap-anywhere">{{ product.name }}</p>
+            <p class="text-sm text-ink-soft">
               {{ formatPrice(product.price_cents) }} · <span data-test="row-stock">{{ product.stock }}</span> in stock
             </p>
           </div>
@@ -306,31 +337,48 @@ async function remove(product: Product) {
               v-model="stockDelta[product.id]"
               inputmode="numeric"
               placeholder="+5 / -2"
-              class="w-20 rounded border border-gray-300 px-2 py-1"
+              class="field w-24 py-1 text-sm"
               :data-test="`delta-${product.id}`"
             />
-            <button type="submit" class="rounded border border-gray-300 px-2 py-1 disabled:opacity-50" :disabled="rowBusy[product.id]">
+            <button type="submit" class="btn btn-secondary btn-sm" :disabled="rowBusy[product.id]">
               Apply
             </button>
           </form>
-          <button type="button" class="underline" @click="edit(product)">Edit</button>
-          <button type="button" class="text-red-700 underline disabled:opacity-50" :disabled="rowBusy[product.id]" @click="remove(product)">
+          <button
+            :id="`edit-${product.id}`"
+            type="button"
+            class="link text-sm"
+            :aria-label="`Edit ${product.name}`"
+            :data-test="`edit-${product.id}`"
+            @click="edit(product)"
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            class="text-sm text-danger underline underline-offset-2 disabled:opacity-50"
+            :aria-label="`Delete ${product.name}`"
+            :disabled="rowBusy[product.id]"
+            :data-test="`delete-${product.id}`"
+            @click="remove(product)"
+          >
             Delete
           </button>
-          <p v-if="rowError[product.id]" role="alert" class="w-full text-sm text-red-700" :data-test="`row-error-${product.id}`">
+          <p v-if="rowError[product.id]" role="alert" class="w-full text-sm text-danger" :data-test="`row-error-${product.id}`">
             {{ rowError[product.id] }}
           </p>
         </li>
       </ul>
       <nav v-if="list.meta.last_page > 1" class="mt-4 flex items-center justify-between" aria-label="Pages">
-        <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" :disabled="page <= 1" @click="goToPage(page - 1)">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1" @click="goToPage(page - 1)">
           Previous
         </button>
-        <span class="text-sm text-gray-600">Page {{ list.meta.page }} of {{ list.meta.last_page }}</span>
+        <span class="text-sm text-ink-soft">Page {{ list.meta.page }} of {{ list.meta.last_page }}</span>
         <button
           type="button"
-          class="rounded border px-3 py-1 disabled:opacity-50"
+          class="btn btn-secondary btn-sm"
           :disabled="page >= list.meta.last_page"
+          data-test="next"
           @click="goToPage(page + 1)"
         >
           Next

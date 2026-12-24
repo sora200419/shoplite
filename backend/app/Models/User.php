@@ -12,8 +12,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 /**
- * `role` is deliberately not fillable: no request can set it. Only the shoplite:make-admin
- * command changes it (tests/Feature/Auth/RoleTest.php checks this).
+ * `role` is deliberately not fillable: no request can set it (tests/Feature/Auth/RoleTest.php
+ * checks this). Only the shoplite:make-admin command changes it and, on a local machine,
+ * shoplite:demo for its own demo admin.
  *
  * @property Role $role
  */

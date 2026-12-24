@@ -24,8 +24,8 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Lint (backend): `docker compose exec app vendor/bin/pint --test`
 - Frontend checks: `docker compose run --rm --no-deps frontend npm run check:lint` (also `type-check`, `test`, `build`)
 - Migrate: `docker compose exec app php artisan migrate`
-- Seed: `docker compose exec app php artisan db:seed`
-- Make an admin (the only way; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
+- Demo data (12 products with images, a customer, an admin, three orders; needs `storage-setup` first; `APP_ENV` local or testing only; safe to repeat, each run prints new random passwords): `docker compose exec app php artisan shoplite:demo` (`db:seed` runs the same)
+- Make an admin (the only way apart from the demo admin of `shoplite:demo`; the user must have registered): `docker compose exec app php artisan shoplite:make-admin {email}`
 - Create the image bucket (safe to repeat; after a fresh s3 volume): `docker compose exec app php artisan shoplite:storage-setup`
 - Auth smoke test on the running, migrated stack (CSRF 419, full flow, 429 on Redis, 10 registrations of one email sent at once): `scripts/smoke-auth.sh` (`API_BASE=http://localhost:PORT` for another port)
 - Products smoke test after `storage-setup` (anonymous storage writes 403, signed upload and S3's own limits, Redis cache, 10 stock changes at once): `scripts/smoke-products.sh` (`API_BASE`, `S3_BASE` for other ports). It leaves a throwaway admin `smoke-admin-*` on that database.
@@ -49,7 +49,7 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - Auth: Sanctum SPA cookie sessions; the SPA calls the API only through `frontend/src/api/http.ts` (CSRF cookie, timeout, error parsing). Admin routes use `can:admin`.
 - Validation: Laravel Form Requests on the server; the frontend shows the server's field errors.
 - Money: integer minor units (cents) in `*_cents` columns, never float.
-- Test data and test accounts live in the seeders; never paste passwords in chat.
+- Demo data and demo accounts come from `shoplite:demo` (images in `backend/database/seeders/images/`), test data from the factories; never paste passwords in chat.
 - Tests use `travel()` / `Carbon::setTestNow`, never the real date.
 - Logs never contain secrets, tokens, cookies or personal data.
 - Every external call (S3 storage, mail) has a timeout and an error message that names the cause.
@@ -86,3 +86,6 @@ Run from the repo root inside WSL (`/home/sora/shoplite`).
 - **[2026-12-21] Worker services set their stop signal**: When a compose service runs something other than php-fpm on the php image (Horizon, a queue worker) → set its `stop_signal` to the signal that process stops gracefully on (SIGTERM for Horizon; the image's SIGQUIT is php-fpm's) and prove `docker compose stop` exits 0 within the grace period. (F-023)
 - **[2026-12-21] Smoke checks count only their own rows**: When a smoke check asserts on a count the app reports or the database holds (orders a scan found, rows, lock waits) → count only the rows this run created (by id, product or connection), or assert a lower bound, because the dev database keeps earlier runs' orders that expire and get swept meanwhile. (F-025)
 - **[2026-12-17] Local git runs in WSL, one step at a time**: When running git on this repo → use WSL git for everything except push/fetch with credentials, and chain dependent steps with `&&` (bash) or `if ($?)` (PowerShell), never `;`. (F-016)
+- **[2026-12-23] Repeatable commands recognise rows by something nobody can edit**: When a command must be safe to run again → recognise what it created by a marker users and admins cannot change (not a name, image or price), and test a run after editing each editable field. (F-027)
+- **[2026-12-23] Late answers never navigate**: When a view changes the route by itself after loading data (not after a form the user submitted) → invalidate the request on unmount, and test an answer that arrives after the user has moved to another page. (F-027)
+- **[2026-12-23] Open script-rendered pages in a browser**: When changing a page that a client script renders (`/docs/api`) → open it in a real browser and read its content before calling it done; a 200 and the right tags prove nothing. (F-028)

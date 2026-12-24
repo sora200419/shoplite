@@ -28,10 +28,15 @@ class OrderResource extends JsonResource
             'id' => $this->id,
             'status' => $this->status->value,
             'total_cents' => $this->total_cents,
+            /** @format date-time */
             'created_at' => $this->created_at->toIso8601ZuluString(),
+            /** @format date-time */
             'expires_at' => $this->expires_at->toIso8601ZuluString(),
+            /** @var int */
             'seconds_left' => $pending ? max(0, (int) floor(now()->diffInSeconds($this->expires_at))) : 0,
+            /** @format date-time */
             'paid_at' => $this->paid_at?->toIso8601ZuluString(),
+            /** @format date-time */
             'cancelled_at' => $this->cancelled_at?->toIso8601ZuluString(),
             'cancel_reason' => $this->cancel_reason?->value,
             'items' => $this->items->map(fn (OrderItem $item): array => [

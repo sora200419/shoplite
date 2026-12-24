@@ -90,6 +90,29 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('ProductDetailView: page title', () => {
+  it('is the product name', async () => {
+    stubApi({ 'GET /api/products/7': [() => json(200, { data: lamp })] })
+    await mountProduct()
+    expect(document.title).toBe('Desk lamp · ShopLite')
+  })
+
+  it('is left alone by an answer that arrives after the page was left', async () => {
+    let release!: (res: Response) => void
+    stubApi({
+      'GET /api/products/7': [() => new Promise<Response>((resolve) => (release = resolve))],
+    })
+    const { wrapper } = await mountProduct()
+    wrapper.unmount()
+    document.title = 'Your cart · ShopLite'
+
+    release(json(200, { data: lamp }))
+    await flushPromises()
+
+    expect(document.title).toBe('Your cart · ShopLite')
+  })
+})
+
 describe('ProductDetailView: add to cart', () => {
   it('adds to the quantity the server has now, not to an older copy in the store', async () => {
     signedIn()

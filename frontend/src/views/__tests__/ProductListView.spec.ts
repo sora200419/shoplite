@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import ProductListView from '../ProductListView.vue'
 import type { Paginated, Product } from '@/types/api'
 
@@ -133,6 +133,49 @@ describe('ProductListView', () => {
     await flushPromises()
 
     expect(names(wrapper)).toEqual(['Blue Mug'])
+  })
+
+  it('goes to the last page when the page in the URL is past it, keeping search and sort', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const asked = Number(new URL(String(input), 'http://localhost').searchParams.get('page'))
+      return page(asked === 2 ? [product(1, 'Last Mug')] : [], {
+        page: asked,
+        last_page: 2,
+        total: 13,
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { wrapper, router } = await mountAt('/?q=mug&sort=price_asc&page=99999999')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: 'mug', sort: 'price_asc', page: '2' })
+    expect(names(wrapper)).toEqual(['Last Mug'])
+    // The API refuses page numbers above 10000, so that is the most it is asked for.
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/products?q=mug&sort=price_asc&page=10000',
+      '/api/products?q=mug&sort=price_asc&page=2',
+    ])
+  })
+
+  it('leaves the URL alone when a past-the-end answer arrives after the user has moved on', async () => {
+    const late = deferred()
+    vi.stubGlobal('fetch', () => late.promise)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: ProductListView },
+        { path: '/login', component: { render: () => h('p', 'login') } },
+      ],
+    })
+    await router.push('/?page=9')
+    mount(RouterView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    await router.push('/login?redirect=/cart')
+    late.release(page([], { page: 9, last_page: 2, total: 13 }))
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/login?redirect=/cart')
   })
 
   it('pages with Next and keeps the sort', async () => {

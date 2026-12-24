@@ -26,6 +26,7 @@ class ProductResource extends JsonResource
             'description' => $this->description,
             'price_cents' => $this->price_cents,
             'stock' => $this->stock,
+            /** @var string|null */
             'image_url' => app(ProductImages::class)->url($this->image_key),
         ];
     }

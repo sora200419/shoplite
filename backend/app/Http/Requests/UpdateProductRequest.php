@@ -24,6 +24,7 @@ class UpdateProductRequest extends FormRequest
             // null removes the image.
             'image_key' => ['sometimes', 'nullable', 'string', 'max:100'],
             // Overwriting stock would lose concurrent changes (and orders, from M3 on).
+            /** @ignoreParam */
             'stock' => ['prohibited'],
         ];
     }
