@@ -38,5 +38,5 @@ Branch `feat/m6-showcase`, cut from main at dce5599 (CI green). New dependency `
 - [x] BRIEF items ticked only with the evidence recorded here
 
 ## Follow-ups (each its own PR)
-- [ ] Security advisories reported by `composer audit`: `guzzlehttp/guzzle` (high), `league/commonmark` (medium)
+- [x] Security advisories reported by `composer audit`: `guzzlehttp/guzzle` (high) 8.7.0 → 8.8.1, `league/commonmark` (medium) 2.10.12 → 2.11.5; `composer audit` exits 0 (branch `chore/composer-advisories`)
 - [ ] Run the smoke scripts in CI and in `scripts/ci-replay.sh` inside one pinned container image (bash, curl, python3 at fixed versions), so the replay runs them with the runner's tools instead of the host's (F-019, F-020: both were runner-only tool behaviour the replay could not show; review R4 of the F-020 PR)
